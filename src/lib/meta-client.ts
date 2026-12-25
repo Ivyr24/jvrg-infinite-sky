@@ -968,12 +968,43 @@ async function inspectTokenPermissions(accessToken: string): Promise<{
   return { checked: true, granted, missing };
 }
 
+async function discoverLinkedIgForPage(
+  fbPageId: string,
+  token: string,
+  pageName?: string,
+): Promise<DiscoveredIgAccount | undefined> {
+  const encodedId = encodeURIComponent(fbPageId);
+  const fullRes = await fetchMetaGraph(
+    `/${encodedId}?fields=instagram_business_account{id,username,followers_count,media_count}`,
+    token,
+  ).catch(() => null);
+
+  if (fullRes && fullRes.ok && isRecord(fullRes.body)) {
+    const parsed = parseLinkedIgAccount(fullRes.body, fbPageId, pageName);
+    if (parsed) {
+      return parsed;
+    }
+  }
+
+  // Fallback to minimal {id} query in case username/followers fields are restricted
+  const minRes = await fetchMetaGraph(
+    `/${encodedId}?fields=instagram_business_account{id}`,
+    token,
+  ).catch(() => null);
+
+  if (minRes && minRes.ok && isRecord(minRes.body)) {
+    return parseLinkedIgAccount(minRes.body, fbPageId, pageName);
+  }
+
+  return undefined;
+}
+
 async function discoverOtherLinkedIgAccounts(
   accessToken: string,
   excludePageId?: string,
 ): Promise<DiscoveredIgAccount[]> {
   const res = await fetchMetaGraph(
-    '/me/accounts?fields=id,name,instagram_business_account{id,username,followers_count,media_count}&limit=50',
+    '/me/accounts?fields=id,name,instagram_business_account{id,username}&limit=50',
     accessToken,
   ).catch(() => null);
 
@@ -1012,13 +1043,11 @@ async function syncFacebookPage(
   let followers = 0;
   let effectiveToken = accessToken;
   let resolvedFromAccounts = false;
-  let linkedIgAccount: DiscoveredIgAccount | undefined;
-  const otherLinkedIgAccounts: DiscoveredIgAccount[] = [];
 
-  // Exchange User Access Token for Page Access Token via /me/accounts when available
-  // and auto-discover linked Instagram Business Accounts on the target & sibling Pages.
+  // Step 1: Exchange User Access Token for Page Access Token via safe base /me/accounts fields
+  // (never include instagram_business_account here so missing IG scopes cannot break Page sync).
   const accountsRes = await fetchMetaGraph(
-    '/me/accounts?fields=id,name,access_token,followers_count,fan_count,instagram_business_account{id,username,followers_count,media_count}&limit=100',
+    '/me/accounts?fields=id,name,access_token,followers_count,fan_count&limit=100',
     accessToken,
   ).catch(() => null);
 
@@ -1028,71 +1057,52 @@ async function syncFacebookPage(
     isRecord(accountsRes.body) &&
     Array.isArray(accountsRes.body.data)
   ) {
-    for (const entry of accountsRes.body.data) {
-      if (!isRecord(entry)) continue;
-      const entryId = readString(entry.id);
-      const entryName = readString(entry.name);
-      const entryIg = parseLinkedIgAccount(entry, entryId, entryName);
+    const matched = accountsRes.body.data
+      .filter(isRecord)
+      .find((entry) => readString(entry.id) === fbPageId);
 
-      if (entryId === fbPageId) {
-        resolvedFromAccounts = true;
-        pageName = entryName;
-        followers = Math.max(
-          0,
-          Math.round(readNumber(entry.followers_count) ?? readNumber(entry.fan_count) ?? 0),
-        );
-        const pageToken = readString(entry.access_token);
-        if (pageToken) {
-          effectiveToken = pageToken;
-        }
-        if (entryIg) {
-          linkedIgAccount = entryIg;
-        }
-      } else if (entryIg) {
-        otherLinkedIgAccounts.push(entryIg);
-      }
-    }
-  }
-
-  // Always verify direct Page details if not resolved from /me/accounts (or to discover IG link)
-  if (!resolvedFromAccounts || !linkedIgAccount) {
-    const pageRes = await fetchMetaGraph(
-      `/${encodedId}?fields=id,name,fan_count,followers_count,instagram_business_account{id,username,followers_count,media_count}`,
-      effectiveToken,
-    ).catch((err) => {
-      if (!resolvedFromAccounts) throw err;
-      return null;
-    });
-
-    if (!resolvedFromAccounts && (!pageRes || !pageRes.ok)) {
-      if (pageRes) {
-        throw classifyMetaError(pageRes, 'Página do Facebook');
-      }
-      throw new MetaClientError(
-        'Não foi possível consultar os dados da Página do Facebook.',
-        'NETWORK',
-      );
-    }
-
-    if (pageRes && pageRes.ok && isRecord(pageRes.body)) {
-      pageName = pageName ?? readString(pageRes.body.name);
-      const directFollowers = Math.max(
+    if (matched) {
+      resolvedFromAccounts = true;
+      pageName = readString(matched.name);
+      followers = Math.max(
         0,
-        Math.round(
-          readNumber(pageRes.body.followers_count) ??
-            readNumber(pageRes.body.fan_count) ??
-            0,
-        ),
+        Math.round(readNumber(matched.followers_count) ?? readNumber(matched.fan_count) ?? 0),
       );
-      if (directFollowers > followers) {
-        followers = directFollowers;
+      const pageToken = readString(matched.access_token);
+      if (pageToken) {
+        effectiveToken = pageToken;
       }
-      linkedIgAccount =
-        linkedIgAccount ?? parseLinkedIgAccount(pageRes.body, fbPageId, pageName);
     }
   }
 
-  const [videosRes, reelsRes, postsRes, ...insightResults] = await Promise.all([
+  // Step 2: Safe base direct Page fetch if /me/accounts didn't match (e.g., direct Page token)
+  if (!resolvedFromAccounts) {
+    const pageRes = await fetchMetaGraph(
+      `/${encodedId}?fields=id,name,fan_count,followers_count`,
+      effectiveToken,
+    );
+    if (!pageRes.ok) {
+      throw classifyMetaError(pageRes, 'Página do Facebook');
+    }
+
+    const pageBody = isRecord(pageRes.body) ? pageRes.body : {};
+    pageName = readString(pageBody.name);
+    followers = Math.max(
+      0,
+      Math.round(readNumber(pageBody.followers_count) ?? readNumber(pageBody.fan_count) ?? 0),
+    );
+  }
+
+  // Step 3: Run IG auto-discovery, videos/reels/posts fallbacks, and Page insights in parallel
+  // (IG discovery is strictly non-fatal so missing instagram_basic never aborts Page sync).
+  const [
+    linkedIgAccount,
+    videosResRaw,
+    reelsRes,
+    postsRes,
+    ...insightResults
+  ] = await Promise.all([
+    discoverLinkedIgForPage(fbPageId, effectiveToken, pageName).catch(() => undefined),
     fetchMetaGraph(
       `/${encodedId}/videos?fields=id,title,description,created_time,views,length,permalink_url,likes.summary(true)&limit=50`,
       effectiveToken,
@@ -1115,6 +1125,19 @@ async function syncFacebookPage(
     ),
   ]);
   void insightResults;
+
+  // Safe fallback for /videos if likes.summary(true) or length is unsupported on this Page/token
+  let videosRes = videosResRaw;
+  if (!videosRes || !videosRes.ok) {
+    videosRes = await fetchMetaGraph(
+      `/${encodedId}/videos?fields=id,title,description,created_time,views,permalink_url&limit=50`,
+      effectiveToken,
+    ).catch(() => null);
+  }
+
+  const otherLinkedIgAccounts = linkedIgAccount
+    ? []
+    : await discoverOtherLinkedIgAccounts(accessToken, fbPageId).catch(() => []);
 
   const videoMap = new Map<string, MetaVideoItem>();
   const contentViewsByDate = new Map<string, number>();
