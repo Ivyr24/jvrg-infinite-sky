@@ -8,20 +8,13 @@
  * - Medusa 30-degree isometric projection matrix & helper
  */
 
-export type SkyBackdropVariant = 'video' | 'light-a' | 'light-b';
+export type SkyBackdropVariant = 'light-a' | 'light-b';
 
 export const SKY_HD_ASSET = '/assets/sky-hd-16x9.jpg' as const;
-export const SKY_VIDEO_MP4 = '/assets/sky-clouds-loop.mp4' as const;
-export const SKY_VIDEO_WEBM = '/assets/sky-clouds-loop.webm' as const;
-export const SKY_VIDEO_POSTER = '/assets/sky-clouds-poster.jpg' as const;
 export const SKY_LANDSCAPE_A = '/assets/sky-landscape-air-a.jpg' as const;
 export const SKY_LANDSCAPE_B = '/assets/sky-landscape-horizon-b.jpg' as const;
-export const SKY_LIGHT_A_MP4 = '/assets/sky-light-a-loop.mp4' as const;
-export const SKY_LIGHT_A_WEBM = '/assets/sky-light-a-loop.webm' as const;
-export const SKY_LIGHT_A_POSTER = '/assets/sky-light-a-poster.jpg' as const;
-export const SKY_LIGHT_B_MP4 = '/assets/sky-light-b-loop.mp4' as const;
-export const SKY_LIGHT_B_WEBM = '/assets/sky-light-b-loop.webm' as const;
-export const SKY_LIGHT_B_POSTER = '/assets/sky-light-b-poster.jpg' as const;
+export const SKY_ANIM_A = '/assets/sky-light-a-anim.webp' as const;
+export const SKY_ANIM_B = '/assets/sky-light-b-anim.webp' as const;
 
 export const ORB_ASSETS = {
   sunlit: '/assets/orbs/orb-sunlit.png',

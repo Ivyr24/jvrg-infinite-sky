@@ -14,6 +14,7 @@
 .env
 .env*.local
 data/*.tmp
+data/.secrets.json
 data/analytics.json
 data/workspace.json
 

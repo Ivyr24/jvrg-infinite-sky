@@ -1,6 +1,13 @@
+import {
+  deletePersistedSecret,
+  getRuntimeEnvVar,
+  readPersistedSecret,
+  writePersistedSecret,
+} from '@/lib/kv-storage';
 import type { MetaConfigSource, MetaDailyPoint, MetaVideoItem } from '@/lib/types';
 
 const META_GRAPH_BASE_URL = 'https://graph.facebook.com/v21.0';
+const META_KV_SECRET_KEY = 'secrets:meta';
 const META_TIMEOUT_MS = 8_000;
 const META_INSIGHT_WINDOW_DAYS = 30;
 const META_DEFAULT_LOOKBACK_DAYS = 90;
@@ -129,6 +136,92 @@ export function getMetaPublicConfigStatus(): {
   hasFbPageId: boolean;
 } {
   const resolved = resolveMetaCredentials();
+  return {
+    configured: resolved.configured,
+    source: resolved.source,
+    hasIgAccountId: Boolean(resolved.igAccountId),
+    hasFbPageId: Boolean(resolved.fbPageId),
+  };
+}
+
+/**
+ * Persists Meta Graph API credentials server-side in Cloudflare Workers KV
+ * (`JVRG_KV`) or git-ignored local `data/.secrets.json` so auth survives page
+ * refreshes and Worker restarts until explicitly cleared by the user.
+ */
+export async function savePersistedMetaCredentials(input: {
+  accessToken?: string;
+  igAccountId?: string;
+  fbPageId?: string;
+}): Promise<void> {
+  const existing = (await readPersistedSecret<RuntimeMetaStore>(META_KV_SECRET_KEY)) ?? {};
+  const next: RuntimeMetaStore = { ...existing };
+
+  if (typeof input.accessToken === 'string' && input.accessToken.trim().length > 0) {
+    next.accessToken = input.accessToken.trim();
+  }
+  if (typeof input.igAccountId === 'string') {
+    const trimmed = input.igAccountId.trim();
+    next.igAccountId = trimmed.length > 0 ? trimmed : undefined;
+  }
+  if (typeof input.fbPageId === 'string') {
+    const trimmed = input.fbPageId.trim();
+    next.fbPageId = trimmed.length > 0 ? trimmed : undefined;
+  }
+
+  setRuntimeMetaCredentials(next);
+  await writePersistedSecret(META_KV_SECRET_KEY, next);
+}
+
+export async function clearPersistedMetaCredentials(): Promise<void> {
+  clearRuntimeMetaCredentials();
+  await deletePersistedSecret(META_KV_SECRET_KEY);
+}
+
+export async function resolveMetaCredentialsAsync(override?: {
+  accessToken?: string;
+  igAccountId?: string;
+  fbPageId?: string;
+}): Promise<EffectiveMetaCredentials> {
+  const store = getRuntimeMetaStore();
+  const persisted = (await readPersistedSecret<RuntimeMetaStore>(META_KV_SECRET_KEY)) ?? {};
+  const [envToken, envIgId, envFbId] = await Promise.all([
+    getRuntimeEnvVar('META_ACCESS_TOKEN'),
+    getRuntimeEnvVar('META_IG_ACCOUNT_ID'),
+    getRuntimeEnvVar('META_FB_PAGE_ID'),
+  ]);
+
+  const overrideToken = override?.accessToken?.trim() || undefined;
+  const overrideIgId = override?.igAccountId?.trim() || undefined;
+  const overrideFbId = override?.fbPageId?.trim() || undefined;
+
+  const igAccountId = overrideIgId ?? persisted.igAccountId ?? store.igAccountId ?? envIgId;
+  const fbPageId = overrideFbId ?? persisted.fbPageId ?? store.fbPageId ?? envFbId;
+
+  if (overrideToken) {
+    return { accessToken: overrideToken, igAccountId, fbPageId, source: 'runtime', configured: true };
+  }
+  if (persisted.accessToken) {
+    setRuntimeMetaCredentials({ accessToken: persisted.accessToken, igAccountId, fbPageId });
+    return { accessToken: persisted.accessToken, igAccountId, fbPageId, source: 'runtime', configured: true };
+  }
+  if (store.accessToken) {
+    return { accessToken: store.accessToken, igAccountId, fbPageId, source: 'runtime', configured: true };
+  }
+  if (envToken) {
+    return { accessToken: envToken, igAccountId, fbPageId, source: 'env', configured: true };
+  }
+
+  return { accessToken: undefined, igAccountId, fbPageId, source: 'none', configured: false };
+}
+
+export async function getMetaPublicConfigStatusAsync(): Promise<{
+  configured: boolean;
+  source: MetaConfigSource;
+  hasIgAccountId: boolean;
+  hasFbPageId: boolean;
+}> {
+  const resolved = await resolveMetaCredentialsAsync();
   return {
     configured: resolved.configured,
     source: resolved.source,

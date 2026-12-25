@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { PanelRightOpen } from 'lucide-react';
 import type {
   BrandProject,
   DataMode,
@@ -72,6 +73,7 @@ export function SkyGraphView({
     ...DEFAULT_GRAPH_PHYSICS,
   }));
   const [controlsOpen, setControlsOpen] = React.useState(false);
+  const [cardOpen, setCardOpen] = React.useState(true);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [visibleGroups, setVisibleGroups] =
     React.useState<Record<ObsidianNodeGroup, boolean>>(ALL_GROUPS_VISIBLE);
@@ -202,15 +204,15 @@ export function SkyGraphView({
         </div>
       </div>
 
-      {/* Right-Side Brand Preview Card (viewport-safe dock-clear band across 1280x720, 1366x768, 1440x900+) */}
+      {/* Right-Side Brand Preview Card (closable for full wide canvas view) */}
       <AnimatePresence>
-        {activeBrand && !controlsOpen ? (
+        {activeBrand && !controlsOpen && cardOpen ? (
           <motion.div
             key="brand-preview-desktop"
-            initial={{ opacity: 0, y: 6, scale: 0.985 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 6, scale: 0.985 }}
-            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0, x: 16, scale: 0.985 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: 16, scale: 0.985 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             className="pointer-events-none fixed top-14 bottom-[104px] right-5 z-20 hidden lg:flex lg:items-center"
           >
             <BrandPreviewCard
@@ -220,6 +222,7 @@ export function SkyGraphView({
               onClearSelectedNode={() => setSelectedNodeId(null)}
               onOpenBrandProject={onOpenBrandProject}
               onOpenDashboard={onOpenDashboard}
+              onClose={() => setCardOpen(false)}
               className="pointer-events-auto max-h-full"
             />
           </motion.div>
@@ -228,13 +231,13 @@ export function SkyGraphView({
 
       {/* Compact Brand Card on smaller screens */}
       <AnimatePresence>
-        {activeBrand && !controlsOpen ? (
+        {activeBrand && !controlsOpen && cardOpen ? (
           <motion.div
             key="brand-preview-compact"
-            initial={{ opacity: 0, y: 6, scale: 0.985 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 6, scale: 0.985 }}
-            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0, x: 16, scale: 0.985 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: 16, scale: 0.985 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             className="pointer-events-none fixed top-14 bottom-[104px] right-4 z-20 flex items-center lg:hidden"
           >
             <BrandPreviewCard
@@ -244,8 +247,33 @@ export function SkyGraphView({
               onClearSelectedNode={() => setSelectedNodeId(null)}
               onOpenBrandProject={onOpenBrandProject}
               onOpenDashboard={onOpenDashboard}
+              onClose={() => setCardOpen(false)}
               className="pointer-events-auto w-[clamp(320px,88vw,408px)] max-h-full"
             />
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+
+      {/* Reopen Pill when Brand Preview Card is collapsed */}
+      <AnimatePresence>
+        {activeBrand && !controlsOpen && !cardOpen ? (
+          <motion.div
+            key="brand-preview-reopen"
+            initial={{ opacity: 0, x: 12 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 12 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed right-5 top-16 z-30"
+          >
+            <button
+              type="button"
+              onClick={() => setCardOpen(true)}
+              aria-label={`Abrir card de ${activeBrand.name}`}
+              className="inline-flex items-center gap-2 rounded-full border border-white/80 bg-white/86 px-3.5 py-2 text-[12px] font-semibold tracking-[-0.01em] text-[#141519] shadow-[0_12px_32px_rgba(14,32,96,0.14)] backdrop-blur-xl transition-all hover:bg-white hover:text-[#2052E8] cursor-pointer"
+            >
+              <PanelRightOpen className="h-3.5 w-3.5 text-[#2052E8]" />
+              <span>{activeBrand.name}</span>
+            </button>
           </motion.div>
         ) : null}
       </AnimatePresence>

@@ -57,22 +57,16 @@ interface SkyVariantOption {
 
 const SKY_VARIANT_OPTIONS: SkyVariantOption[] = [
   {
-    key: 'video',
-    label: 'Vídeo',
-    dotClass: 'bg-[#2052E8]',
-    title: 'Céu animado em vídeo',
-  },
-  {
     key: 'light-a',
     label: 'Claro A',
     dotClass: 'bg-[#7FB4FF]',
-    title: 'Céu claro atmosférico A',
+    title: 'Céu animado Claro A (nuvens em loop)',
   },
   {
     key: 'light-b',
     label: 'Claro B',
     dotClass: 'bg-[#F5C57A]',
-    title: 'Céu claro horizonte B',
+    title: 'Céu animado Horizonte B (nuvens em loop)',
   },
 ];
 

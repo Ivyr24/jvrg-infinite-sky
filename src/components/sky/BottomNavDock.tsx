@@ -164,7 +164,6 @@ const NAV_TABS: ReadonlyArray<NavTabItem> = [
 ];
 
 const SKY_VARIANT_CYCLE: readonly SkyBackdropVariant[] = [
-  'video',
   'light-a',
   'light-b',
 ];
@@ -173,11 +172,6 @@ const SKY_VARIANT_META: Record<
   SkyBackdropVariant,
   { label: string; dotClass: string; nextLabel: string }
 > = {
-  video: {
-    label: 'Vídeo',
-    dotClass: 'bg-[#2052E8]',
-    nextLabel: 'Claro A',
-  },
   'light-a': {
     label: 'Claro A',
     dotClass: 'bg-[#8CC0FF]',
@@ -185,8 +179,8 @@ const SKY_VARIANT_META: Record<
   },
   'light-b': {
     label: 'Claro B',
-    dotClass: 'bg-[#CBD5E1]',
-    nextLabel: 'Vídeo',
+    dotClass: 'bg-[#F5C57A]',
+    nextLabel: 'Claro A',
   },
 };
 

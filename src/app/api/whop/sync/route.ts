@@ -2,11 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { saveWhopAnalyticsSnapshot } from '@/lib/analytics-store';
 import type { WhopConfigStatus, WorkspaceData } from '@/lib/types';
 import {
-  clearRuntimeWhopCredentials,
+  clearPersistedWhopCredentials,
   fetchWhopSummary,
-  getWhopPublicConfigStatus,
-  resolveWhopCredentials,
-  setRuntimeWhopCredentials,
+  getWhopPublicConfigStatusAsync,
+  resolveWhopCredentialsAsync,
+  savePersistedWhopCredentials,
   WhopClientError,
 } from '@/lib/whop-client';
 import { mutateWorkspace, readWorkspace } from '@/lib/workspace-store';
@@ -21,17 +21,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
-function buildEffectiveStatus(workspace: WorkspaceData): {
+async function buildEffectiveStatus(workspace: WorkspaceData): Promise<{
   whopStatus: WhopConfigStatus;
   configured: boolean;
   hasCompanyId: boolean;
-} {
-  const config = getWhopPublicConfigStatus();
+}> {
+  const config = await getWhopPublicConfigStatusAsync();
   const whopStatus: WhopConfigStatus = {
     ...workspace.whopStatus,
     mode: workspace.dataMode,
     source: config.source,
-    connected: config.configured ? workspace.whopStatus.connected : false,
+    connected: config.configured ? true : false,
   };
 
   return {
@@ -44,7 +44,7 @@ function buildEffectiveStatus(workspace: WorkspaceData): {
 export async function GET(): Promise<NextResponse> {
   try {
     const workspace = await readWorkspace();
-    const { whopStatus, configured, hasCompanyId } = buildEffectiveStatus(workspace);
+    const { whopStatus, configured, hasCompanyId } = await buildEffectiveStatus(workspace);
 
     return NextResponse.json({
       ...whopStatus,
@@ -106,8 +106,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const clearKey = body.clearKey === true;
 
   if (clearKey) {
-    clearRuntimeWhopCredentials();
-    const config = getWhopPublicConfigStatus();
+    await clearPersistedWhopCredentials();
+    const config = await getWhopPublicConfigStatusAsync();
     const { workspace } = await mutateWorkspace((ws) => ({
       workspace: {
         ...ws,
@@ -125,7 +125,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({
       workspace,
       synced: false,
-      message: 'Chave Whop em memória removida.',
+      message: 'Chave Whop removida.',
     });
   }
 
@@ -135,7 +135,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     initialWorkspace.brands.find((b) => b.id === initialWorkspace.activeBrandId) ??
     initialWorkspace.brands[0];
 
-  const credentials = resolveWhopCredentials({
+  const credentials = await resolveWhopCredentialsAsync({
     apiKey: bodyApiKey,
     companyId: bodyCompanyId ?? targetBrand?.whopCompanyId,
   });
@@ -169,9 +169,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       brandId: targetBrand.id,
     });
 
-    // Keep runtime secrets strictly in server memory (never persist to workspace.json or echo)
+    // Persist credentials server-side in KV (survives page refreshes & Worker restarts)
     if (bodyApiKey || bodyCompanyId || bodyWebhookSecret) {
-      setRuntimeWhopCredentials({
+      await savePersistedWhopCredentials({
         apiKey: bodyApiKey,
         companyId: bodyCompanyId,
         webhookSecret: bodyWebhookSecret,
@@ -233,7 +233,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         ? error.message
         : 'Não foi possível sincronizar com a API da Whop no momento.';
 
-    const activeConfig = getWhopPublicConfigStatus();
+    const activeConfig = await getWhopPublicConfigStatusAsync();
     const { workspace } = await mutateWorkspace((ws) => ({
       workspace: {
         ...ws,

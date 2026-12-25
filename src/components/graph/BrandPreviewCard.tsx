@@ -48,6 +48,7 @@ export interface BrandPreviewCardProps {
   onClearSelectedNode?: () => void;
   onOpenBrandProject: (brandId: string, branchOrPhaseId?: string) => void;
   onOpenDashboard?: () => void;
+  onClose?: () => void;
   className?: string;
 }
 
@@ -142,6 +143,7 @@ export function BrandPreviewCard({
   onClearSelectedNode,
   onOpenBrandProject,
   onOpenDashboard,
+  onClose,
   className,
 }: BrandPreviewCardProps) {
   const [logoError, setLogoError] = React.useState(false);
@@ -272,23 +274,37 @@ export function BrandPreviewCard({
                   </div>
                 </div>
 
-                <div className="flex shrink-0 flex-col items-end gap-1.5">
-                  <MinimalStatusPill tone={statusMeta.tone} dot>
-                    {statusMeta.label}
-                  </MinimalStatusPill>
-                  <span
-                    aria-label={dataMode === 'live' ? 'Live data mode' : 'Preview data mode'}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-900/[0.07] bg-white/75 px-2 py-0.5 text-[10px] font-medium text-slate-500"
-                  >
+                <div className="flex shrink-0 items-start gap-1.5">
+                  <div className="flex flex-col items-end gap-1.5">
+                    <MinimalStatusPill tone={statusMeta.tone} dot>
+                      {statusMeta.label}
+                    </MinimalStatusPill>
                     <span
-                      aria-hidden="true"
-                      className={cn(
-                        'h-1.5 w-1.5 rounded-full',
-                        dataMode === 'live' ? 'bg-[#147A4B]' : 'bg-[#D97706]',
-                      )}
-                    />
-                    {dataMode === 'live' ? 'Live' : 'Preview'}
-                  </span>
+                      aria-label={dataMode === 'live' ? 'Live data mode' : 'Preview data mode'}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-900/[0.07] bg-white/75 px-2 py-0.5 text-[10px] font-medium text-slate-500"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'h-1.5 w-1.5 rounded-full',
+                          dataMode === 'live' ? 'bg-[#147A4B]' : 'bg-[#D97706]',
+                        )}
+                      />
+                      {dataMode === 'live' ? 'Live' : 'Preview'}
+                    </span>
+                  </div>
+
+                  {onClose ? (
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      aria-label="Fechar card"
+                      title="Fechar card para visão ampla"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-slate-900/[0.08] bg-white/80 text-slate-500 transition-colors hover:bg-slate-900/[0.06] hover:text-[#141519] cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  ) : null}
                 </div>
               </div>
 

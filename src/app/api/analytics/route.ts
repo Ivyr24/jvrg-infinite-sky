@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { buildPreviewAnalyticsSnapshot } from '@/data/preview-analytics';
 import { buildLiveAnalyticsSnapshot } from '@/lib/analytics-store';
-import { getMetaPublicConfigStatus } from '@/lib/meta-client';
+import { getMetaPublicConfigStatusAsync } from '@/lib/meta-client';
 import type { AnalyticsSnapshot, DataMode, TimeframeKey } from '@/lib/types';
-import { getWhopPublicConfigStatus } from '@/lib/whop-client';
+import { getWhopPublicConfigStatusAsync } from '@/lib/whop-client';
 import { readWorkspace } from '@/lib/workspace-store';
 
 export const runtime = 'nodejs';
@@ -40,8 +40,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const timeframe = parseTimeframe(searchParams.get('timeframe'));
     const mode = parseMode(searchParams.get('mode'), workspace.dataMode);
 
-    const whopPublic = getWhopPublicConfigStatus();
-    const metaPublic = getMetaPublicConfigStatus();
+    const [whopPublic, metaPublic] = await Promise.all([
+      getWhopPublicConfigStatusAsync(),
+      getMetaPublicConfigStatusAsync(),
+    ]);
 
     if (mode === 'preview') {
       const preview = buildPreviewAnalyticsSnapshot(brand, timeframe);
@@ -79,7 +81,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         status: {
           ...live.meta.status,
           source: metaPublic.source,
-          connected: metaPublic.configured ? live.meta.status.connected : false,
+          connected: metaPublic.configured ? true : false,
         },
       },
       whop: {
@@ -88,10 +90,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           ...live.whop.status,
           mode: 'live',
           source: whopPublic.source,
-          connected:
-            whopPublic.configured || live.whop.webhookSynced
-              ? live.whop.status.connected || live.whop.webhookSynced
-              : false,
+          connected: whopPublic.configured || live.whop.webhookSynced ? true : false,
         },
       },
     };

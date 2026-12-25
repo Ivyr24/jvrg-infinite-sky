@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { readAnalyticsStore, saveMetaSyncSnapshot } from '@/lib/analytics-store';
 import {
-  clearRuntimeMetaCredentials,
+  clearPersistedMetaCredentials,
   fetchMetaSummary,
-  getMetaPublicConfigStatus,
+  getMetaPublicConfigStatusAsync,
   MetaClientError,
-  resolveMetaCredentials,
-  setRuntimeMetaCredentials,
+  resolveMetaCredentialsAsync,
+  savePersistedMetaCredentials,
 } from '@/lib/meta-client';
 import type { MetaConfigStatus, WorkspaceData } from '@/lib/types';
 import { mutateWorkspace, readWorkspace } from '@/lib/workspace-store';
@@ -31,10 +31,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         : workspace.activeBrandId) || workspace.brands[0]?.id || 'alma-west';
 
     const savedStatus = analytics.brands[targetBrandId]?.meta?.status;
-    const publicConfig = getMetaPublicConfigStatus();
+    const publicConfig = await getMetaPublicConfigStatusAsync();
 
     const status: MetaConfigStatus = {
-      connected: publicConfig.configured ? Boolean(savedStatus?.connected) : false,
+      connected: publicConfig.configured ? (savedStatus?.connected ?? true) : false,
       source: publicConfig.source,
       instagramUsername: savedStatus?.instagramUsername,
       facebookPageName: savedStatus?.facebookPageName,
@@ -106,8 +106,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     initialWorkspace.brands[0];
 
   if (clearKey) {
-    clearRuntimeMetaCredentials();
-    const publicConfig = getMetaPublicConfigStatus();
+    await clearPersistedMetaCredentials();
+    const publicConfig = await getMetaPublicConfigStatusAsync();
     const clearedStatus: MetaConfigStatus = {
       connected: false,
       source: publicConfig.source,
@@ -125,11 +125,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       configured: publicConfig.configured,
       hasIgAccountId: publicConfig.hasIgAccountId,
       hasFbPageId: publicConfig.hasFbPageId,
-      message: 'Credenciais Meta em memória removidas.',
+      message: 'Credenciais Meta removidas.',
     });
   }
 
-  const credentials = resolveMetaCredentials({
+  const credentials = await resolveMetaCredentialsAsync({
     accessToken: bodyAccessToken,
     igAccountId: bodyIgAccountId,
     fbPageId: bodyFbPageId,
@@ -177,9 +177,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       brandId: targetBrand.id,
     });
 
-    // Store runtime credentials strictly in server memory (never written to disk or echoed)
+    // Persist credentials server-side in KV (survives page refreshes & Worker restarts)
     if (bodyAccessToken || bodyIgAccountId || bodyFbPageId) {
-      setRuntimeMetaCredentials({
+      await savePersistedMetaCredentials({
         accessToken: bodyAccessToken,
         igAccountId: bodyIgAccountId,
         fbPageId: bodyFbPageId,
@@ -228,7 +228,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return { workspace: nextWorkspace, result: true };
     });
 
-    const publicConfig = getMetaPublicConfigStatus();
+    const publicConfig = await getMetaPublicConfigStatusAsync();
 
     return NextResponse.json({
       synced: true,
@@ -255,7 +255,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         ? error.message
         : 'Não foi possível sincronizar com a Meta Graph API no momento.';
 
-    const publicConfig = getMetaPublicConfigStatus();
+    const publicConfig = await getMetaPublicConfigStatusAsync();
     const failedStatus: MetaConfigStatus = {
       connected: false,
       source: publicConfig.source,

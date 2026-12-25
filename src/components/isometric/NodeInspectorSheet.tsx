@@ -67,6 +67,7 @@ export interface NodeInspectorSheetProps {
   ) => void;
   onSyncWhop: () => Promise<void>;
   isSyncingWhop: boolean;
+  onClose?: () => void;
   className?: string;
 }
 
@@ -210,6 +211,7 @@ export function NodeInspectorSheet({
   onToggleChecklist,
   onSyncWhop,
   isSyncingWhop,
+  onClose,
   className,
 }: NodeInspectorSheetProps) {
   const stats = React.useMemo(
@@ -426,12 +428,25 @@ export function NodeInspectorSheet({
       <header className="shrink-0 border-b border-slate-900/[0.06] px-4 py-3.5 [@media(max-height:780px)]:px-3.5 [@media(max-height:780px)]:py-3">
         <div className="flex items-center justify-between gap-2">
           <MinimalStatusPill tone="blue">FASE {phase.number}</MinimalStatusPill>
-          <MinimalStatusPill
-            tone={dataMode === 'live' ? 'amber' : 'slate'}
-            dot
-          >
-            {dataMode === 'live' ? 'Real' : 'Preview'}
-          </MinimalStatusPill>
+          <div className="flex items-center gap-1.5">
+            <MinimalStatusPill
+              tone={dataMode === 'live' ? 'amber' : 'slate'}
+              dot
+            >
+              {dataMode === 'live' ? 'Real' : 'Preview'}
+            </MinimalStatusPill>
+            {onClose ? (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Fechar painel da fase"
+                title="Fechar painel para visão ampla"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-slate-900/[0.08] bg-white/80 text-slate-500 transition-colors hover:bg-slate-900/[0.06] hover:text-[#141519] cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
+          </div>
         </div>
 
         {/* Nome do Ativo */}

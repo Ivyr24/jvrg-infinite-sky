@@ -1,8 +1,16 @@
 import { resolveCountryGeo } from '@/lib/analytics-store';
+import {
+  deletePersistedSecret,
+  getRuntimeEnvVar,
+  readPersistedSecret,
+  writePersistedSecret,
+} from '@/lib/kv-storage';
 import type { WhopConfigSource, WhopDailySalesPoint, WhopOrder } from '@/lib/types';
 
+const WHOP_V1_PAYMENTS_BASE = 'https://api.whop.com/api/v1/payments';
 const WHOP_V5_PAYMENTS_BASE = 'https://api.whop.com/api/v5/company/payments';
 const WHOP_V2_PAYMENTS_BASE = 'https://api.whop.com/api/v2/payments';
+const WHOP_KV_SECRET_KEY = 'secrets:whop';
 const WHOP_TIMEOUT_MS = 8_000;
 const WHOP_PER_PAGE = 100;
 const WHOP_MAX_PAGES = 5;
@@ -135,6 +143,84 @@ export function getWhopPublicConfigStatus(): {
   };
 }
 
+/**
+ * Persists Whop credentials server-side in Cloudflare Workers KV (`JVRG_KV`)
+ * or git-ignored local `data/.secrets.json` so auth survives page refreshes
+ * and Worker restarts until explicitly cleared by the user.
+ */
+export async function savePersistedWhopCredentials(input: {
+  apiKey?: string;
+  companyId?: string;
+  webhookSecret?: string;
+}): Promise<void> {
+  const existing = (await readPersistedSecret<RuntimeWhopStore>(WHOP_KV_SECRET_KEY)) ?? {};
+  const next: RuntimeWhopStore = { ...existing };
+
+  if (typeof input.apiKey === 'string' && input.apiKey.trim().length > 0) {
+    next.apiKey = input.apiKey.trim();
+  }
+  if (typeof input.companyId === 'string') {
+    const trimmed = input.companyId.trim();
+    next.companyId = trimmed.length > 0 ? trimmed : undefined;
+  }
+  if (typeof input.webhookSecret === 'string' && input.webhookSecret.trim().length > 0) {
+    next.webhookSecret = input.webhookSecret.trim();
+  }
+
+  setRuntimeWhopCredentials(next);
+  await writePersistedSecret(WHOP_KV_SECRET_KEY, next);
+}
+
+export async function clearPersistedWhopCredentials(): Promise<void> {
+  clearRuntimeWhopCredentials();
+  await deletePersistedSecret(WHOP_KV_SECRET_KEY);
+}
+
+export async function resolveWhopCredentialsAsync(override?: {
+  apiKey?: string;
+  companyId?: string;
+}): Promise<EffectiveWhopCredentials> {
+  const store = getRuntimeStore();
+  const persisted = (await readPersistedSecret<RuntimeWhopStore>(WHOP_KV_SECRET_KEY)) ?? {};
+  const [envKey, envCompanyId] = await Promise.all([
+    getRuntimeEnvVar('WHOP_API_KEY'),
+    getRuntimeEnvVar('WHOP_COMPANY_ID'),
+  ]);
+
+  const overrideKey = override?.apiKey?.trim() || undefined;
+  const overrideCompanyId = override?.companyId?.trim() || undefined;
+  const companyId = overrideCompanyId ?? persisted.companyId ?? store.companyId ?? envCompanyId;
+
+  if (overrideKey) {
+    return { apiKey: overrideKey, companyId, source: 'runtime', configured: true };
+  }
+  if (persisted.apiKey) {
+    setRuntimeWhopCredentials({ apiKey: persisted.apiKey, companyId });
+    return { apiKey: persisted.apiKey, companyId, source: 'runtime', configured: true };
+  }
+  if (store.apiKey) {
+    return { apiKey: store.apiKey, companyId, source: 'runtime', configured: true };
+  }
+  if (envKey) {
+    return { apiKey: envKey, companyId, source: 'env', configured: true };
+  }
+
+  return { apiKey: undefined, companyId, source: 'none', configured: false };
+}
+
+export async function getWhopPublicConfigStatusAsync(): Promise<{
+  configured: boolean;
+  source: WhopConfigSource;
+  hasCompanyId: boolean;
+}> {
+  const resolved = await resolveWhopCredentialsAsync();
+  return {
+    configured: resolved.configured,
+    source: resolved.source,
+    hasCompanyId: Boolean(resolved.companyId),
+  };
+}
+
 export type WhopClientErrorCode = 'UNAUTHORIZED' | 'TIMEOUT' | 'NETWORK' | 'API_ERROR';
 
 export class WhopClientError extends Error {
@@ -161,7 +247,7 @@ export interface WhopSummaryResult {
   orders: WhopOrder[];
   dailySeries: WhopDailySalesPoint[];
   companyName?: string;
-  endpointUsed: 'v5' | 'v2';
+  endpointUsed: 'v1' | 'v5' | 'v2';
   syncedAt: string;
 }
 
@@ -619,9 +705,25 @@ function extractNextPageNumber(payload: unknown, currentPage: number, itemCount:
   return itemCount >= WHOP_PER_PAGE ? currentPage + 1 : null;
 }
 
-function buildPaymentsPageUrl(version: 'v5' | 'v2', page: number): string {
+function buildPaymentsPageUrl(
+  version: 'v1' | 'v5' | 'v2',
+  page: number,
+  afterCursor?: string,
+): string {
+  if (version === 'v1') {
+    const base = `${WHOP_V1_PAYMENTS_BASE}?first=${WHOP_PER_PAGE}`;
+    return afterCursor ? `${base}&after=${encodeURIComponent(afterCursor)}` : base;
+  }
   const base = version === 'v5' ? WHOP_V5_PAYMENTS_BASE : WHOP_V2_PAYMENTS_BASE;
   return `${base}?per=${WHOP_PER_PAGE}&page=${page}`;
+}
+
+function extractV1EndCursor(payload: unknown): string | null {
+  if (!isRecord(payload)) return null;
+  const pageInfo = isRecord(payload.page_info) ? payload.page_info : undefined;
+  if (!pageInfo) return null;
+  if (pageInfo.has_next_page !== true) return null;
+  return readString(pageInfo.end_cursor) ?? null;
 }
 
 async function fetchJsonWithTimeout(
@@ -689,14 +791,15 @@ export async function fetchWhopSummary({
     throw new WhopClientError('WHOP_API_KEY vazia ou inválida.', 'UNAUTHORIZED', 401);
   }
 
-  const attempts: Array<{ version: 'v5' | 'v2'; url: string }> = [
+  const attempts: Array<{ version: 'v1' | 'v5' | 'v2'; url: string }> = [
+    { version: 'v1', url: buildPaymentsPageUrl('v1', 1) },
     { version: 'v5', url: buildPaymentsPageUrl('v5', 1) },
     { version: 'v2', url: buildPaymentsPageUrl('v2', 1) },
   ];
 
   let lastError: WhopClientError | null = null;
   let firstPagePayload: unknown = null;
-  let endpointUsed: 'v5' | 'v2' = 'v5';
+  let endpointUsed: 'v1' | 'v5' | 'v2' = 'v1';
 
   for (const attempt of attempts) {
     try {
@@ -784,20 +887,26 @@ export async function fetchWhopSummary({
 
   // Paginate up to WHOP_MAX_PAGES (5 pages * 100 = 500 payments) within last 365 days
   while (currentPage < WHOP_MAX_PAGES && !pageResult.reachedCutoff && pageResult.addedNew > 0) {
-    const nextPage = extractNextPageNumber(currentPayload, currentPage, pageItems.length);
-    if (!nextPage || nextPage > WHOP_MAX_PAGES) {
-      break;
+    let nextUrl: string | null = null;
+    let nextPageNum = currentPage + 1;
+
+    if (endpointUsed === 'v1') {
+      const cursor = extractV1EndCursor(currentPayload);
+      if (!cursor) break;
+      nextUrl = buildPaymentsPageUrl('v1', nextPageNum, cursor);
+    } else {
+      const nextPage = extractNextPageNumber(currentPayload, currentPage, pageItems.length);
+      if (!nextPage || nextPage > WHOP_MAX_PAGES) break;
+      nextPageNum = nextPage;
+      nextUrl = buildPaymentsPageUrl(endpointUsed, nextPage);
     }
 
     try {
-      const nextRes = await fetchJsonWithTimeout(
-        buildPaymentsPageUrl(endpointUsed, nextPage),
-        cleanKey,
-      );
+      const nextRes = await fetchJsonWithTimeout(nextUrl, cleanKey);
       if (!nextRes.ok) {
         break;
       }
-      currentPage = nextPage;
+      currentPage = nextPageNum;
       currentPayload = nextRes.body;
       pageItems = extractPaymentArray(currentPayload);
       if (pageItems.length === 0) {
@@ -816,7 +925,7 @@ export async function fetchWhopSummary({
   const orders: WhopOrder[] = paidPayments.map((payment, index) => {
     const order = normalizeWhopPaymentToOrder(payment, {
       brandId,
-      endpointVersion: endpointUsed,
+      endpointVersion: endpointUsed === 'v2' ? 'v2' : 'v5',
       source: 'api',
       nowMs,
       fallbackIndex: index,

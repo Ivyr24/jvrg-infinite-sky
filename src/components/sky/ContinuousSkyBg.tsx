@@ -2,19 +2,10 @@
 
 import * as React from 'react';
 import {
-  ART_TOKENS,
-  SKY_HD_ASSET,
+  SKY_ANIM_A,
+  SKY_ANIM_B,
   SKY_LANDSCAPE_A,
   SKY_LANDSCAPE_B,
-  SKY_LIGHT_A_MP4,
-  SKY_LIGHT_A_POSTER,
-  SKY_LIGHT_A_WEBM,
-  SKY_LIGHT_B_MP4,
-  SKY_LIGHT_B_POSTER,
-  SKY_LIGHT_B_WEBM,
-  SKY_VIDEO_MP4,
-  SKY_VIDEO_POSTER,
-  SKY_VIDEO_WEBM,
   type SkyBackdropVariant,
 } from '@/lib/art-system';
 import { cn } from '@/lib/utils';
@@ -47,7 +38,7 @@ const UPPER_SKY_SPARKLES: readonly SparkleStarSpec[] = [
     className: 'right-[14%] top-[10%]',
     duration: '7.8s',
     delay: '0s',
-    opacity: 0.82,
+    opacity: 0.64,
   },
   {
     id: 'star-upper-left',
@@ -55,7 +46,7 @@ const UPPER_SKY_SPARKLES: readonly SparkleStarSpec[] = [
     className: 'left-[11%] top-[16%]',
     duration: '9.4s',
     delay: '-2.8s',
-    opacity: 0.7,
+    opacity: 0.55,
   },
   {
     id: 'star-upper-mid',
@@ -63,37 +54,9 @@ const UPPER_SKY_SPARKLES: readonly SparkleStarSpec[] = [
     className: 'right-[28%] top-[21%]',
     duration: '8.6s',
     delay: '-4.6s',
-    opacity: 0.66,
+    opacity: 0.52,
   },
 ];
-
-interface SkyVideoSources {
-  webm: string;
-  mp4: string;
-  poster: string;
-  fallback: string;
-}
-
-const SKY_VIDEO_BY_VARIANT: Record<SkyBackdropVariant, SkyVideoSources> = {
-  'light-a': {
-    webm: SKY_LIGHT_A_WEBM,
-    mp4: SKY_LIGHT_A_MP4,
-    poster: SKY_LIGHT_A_POSTER,
-    fallback: SKY_LANDSCAPE_A,
-  },
-  'light-b': {
-    webm: SKY_LIGHT_B_WEBM,
-    mp4: SKY_LIGHT_B_MP4,
-    poster: SKY_LIGHT_B_POSTER,
-    fallback: SKY_LANDSCAPE_B,
-  },
-  video: {
-    webm: SKY_VIDEO_WEBM,
-    mp4: SKY_VIDEO_MP4,
-    poster: SKY_VIDEO_POSTER,
-    fallback: SKY_HD_ASSET,
-  },
-};
 
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
@@ -120,11 +83,11 @@ function getServerReducedMotion(): boolean {
 }
 
 /**
- * Sky Stipple v11 continuous widescreen animated sky backdrop for JVRG Infinite Sky.
- * All three curated environments (`'light-a'`, `'light-b'`, `'video'`) now play as
- * seamless infinite-looping 1080p cloud videos (WebM + MP4) with instant poster
- * paint, automatic `prefers-reduced-motion` static fallback, bounded 0.14x tanh
- * parallax, minimalist whiteboard canvas micro-dots, and 3 delicate sparkle stars.
+ * Sky Stipple v12 continuous widescreen animated sky backdrop for JVRG Infinite Sky.
+ * Renders two clean, zero-noise animated WebP infinite cloud loops (`'light-a'` and
+ * `'light-b'`) directly inside `<img>` elements (GIF-like infinite looping with full
+ * 24-bit smooth pastel gradients), bounded 0.14x tanh parallax, minimalist whiteboard
+ * canvas micro-dots, and automatic `prefers-reduced-motion` static fallback.
  */
 export function ContinuousSkyBg({
   offsetX = 0,
@@ -133,8 +96,8 @@ export function ContinuousSkyBg({
   variant = 'light-a',
   className,
 }: ContinuousSkyBgProps) {
-  const isLightVariant = variant === 'light-a' || variant === 'light-b';
-  const activeMedia = SKY_VIDEO_BY_VARIANT[variant];
+  const safeVariant: SkyBackdropVariant =
+    variant === 'light-b' ? 'light-b' : 'light-a';
 
   const prefersReducedMotion = React.useSyncExternalStore(
     subscribeReducedMotion,
@@ -142,48 +105,13 @@ export function ContinuousSkyBg({
     getServerReducedMotion,
   );
 
-  const videoRef = React.useRef<HTMLVideoElement | null>(null);
-  const [failedVariants, setFailedVariants] = React.useState<
-    Partial<Record<SkyBackdropVariant, boolean>>
-  >({});
-
-  const hasVideoFailed = Boolean(failedVariants[variant]);
-
-  React.useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    if (prefersReducedMotion) {
-      video.pause();
-      return;
-    }
-
-    if (!hasVideoFailed) {
-      video.muted = true;
-      const playPromise = video.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
-          // Ignore autoplay promise rejections; poster remains visible.
-        });
-      }
-    }
-  }, [variant, prefersReducedMotion, hasVideoFailed]);
-
-  const markVariantFailed = React.useCallback((target: SkyBackdropVariant) => {
-    setFailedVariants((prev) =>
-      prev[target] ? prev : { ...prev, [target]: true },
-    );
-  }, []);
-
-  const showStaticFallback = prefersReducedMotion || hasVideoFailed;
-
   const safeOffsetX = Number.isFinite(offsetX) ? offsetX : 0;
   const safeOffsetY = Number.isFinite(offsetY) ? offsetY : 0;
   const safeZoom = Number.isFinite(zoom)
     ? Math.min(2.2, Math.max(0.35, zoom))
     : 1;
 
-  // Bounded 0.14x tanh parallax inside the -inset-[8%] bleed frame (never exposes edges)
+  // Bounded 0.14x tanh parallax inside the -inset-[8%] bleed frame
   const skyShiftX =
     Math.round(
       Math.tanh((safeOffsetX * SKY_PARALLAX_FACTOR) / MAX_SKY_SHIFT_X) *
@@ -205,75 +133,65 @@ export function ContinuousSkyBg({
   const gridX = Math.round(safeOffsetX * 0.5 * 10) / 10;
   const gridY = Math.round(safeOffsetY * 0.5 * 10) / 10;
 
-  // Gentle counter-depth drift for upper-sky sparkle stars
   const starShiftX =
     Math.round(Math.tanh((safeOffsetX * 0.06) / 24) * 24 * 10) / 10;
   const starShiftY =
     Math.round(Math.tanh((safeOffsetY * 0.06) / 18) * 18 * 10) / 10;
 
-  const canvasDotPattern = isLightVariant
-    ? 'radial-gradient(circle 1.25px at 1.5px 1.5px, rgba(30, 64, 175, 0.24) 0%, rgba(30, 64, 175, 0.16) 65%, transparent 100%)'
-    : 'radial-gradient(circle 1.25px at 1.5px 1.5px, rgba(255, 255, 255, 0.48) 0%, rgba(255, 255, 255, 0.30) 65%, transparent 100%)';
+  const srcA = prefersReducedMotion ? SKY_LANDSCAPE_A : SKY_ANIM_A;
+  const srcB = prefersReducedMotion ? SKY_LANDSCAPE_B : SKY_ANIM_B;
+
+  const canvasDotPattern =
+    'radial-gradient(circle 1.25px at 1.5px 1.5px, rgba(30, 64, 175, 0.24) 0%, rgba(30, 64, 175, 0.16) 65%, transparent 100%)';
 
   return (
     <div
       aria-hidden="true"
-      data-sky-variant={variant}
+      data-sky-variant={safeVariant}
       className={cn(
-        'fixed inset-0 z-0 pointer-events-none select-none overflow-hidden transition-colors duration-500 ease-out motion-reduce:transition-none',
+        'fixed inset-0 z-0 pointer-events-none select-none overflow-hidden',
         className,
       )}
-      style={{
-        backgroundColor: isLightVariant ? '#EEF5FF' : ART_TOKENS.colors.cobalt,
-      }}
+      style={{ backgroundColor: '#EEF5FF' }}
     >
-      {/* Layer 1: Native 16:9 Animated Infinite-Loop Sky Backdrop with -8% bleed & 0.14x tanh parallax */}
+      {/* Layer 1: Clean Animated Infinite-Loop Sky Scenes (Claro A & Claro B) */}
       <div
         className="absolute -inset-[8%] will-change-transform"
         style={{
           transform: `translate3d(${skyShiftX}px, ${skyShiftY}px, 0)`,
         }}
       >
-        {/* Instant-paint static poster behind the looping video so switching variants never flashes */}
         <img
-          src={activeMedia.fallback}
+          src={srcA}
           alt=""
           aria-hidden="true"
           draggable={false}
           decoding="async"
           fetchPriority="high"
-          className="absolute inset-0 block h-full w-full object-cover object-center"
+          data-active={safeVariant === 'light-a' ? 'true' : 'false'}
+          className={cn(
+            'absolute inset-0 block h-full w-full object-cover object-center transition-opacity duration-500 ease-out motion-reduce:transition-none',
+            safeVariant === 'light-a' ? 'opacity-100' : 'opacity-0',
+          )}
         />
-
-        {!showStaticFallback ? (
-          <video
-            key={variant}
-            ref={videoRef}
-            autoPlay
-            loop
-            muted
-            playsInline
-            preload="auto"
-            poster={activeMedia.poster}
-            aria-hidden="true"
-            tabIndex={-1}
-            disablePictureInPicture
-            onError={() => markVariantFailed(variant)}
-            className="relative z-10 block h-full w-full object-cover object-center"
-          >
-            <source src={activeMedia.webm} type="video/webm" />
-            <source
-              src={activeMedia.mp4}
-              type="video/mp4"
-              onError={() => markVariantFailed(variant)}
-            />
-          </video>
-        ) : null}
+        <img
+          src={srcB}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          decoding="async"
+          loading={safeVariant === 'light-b' ? 'eager' : 'lazy'}
+          data-active={safeVariant === 'light-b' ? 'true' : 'false'}
+          className={cn(
+            'absolute inset-0 block h-full w-full object-cover object-center transition-opacity duration-500 ease-out motion-reduce:transition-none',
+            safeVariant === 'light-b' ? 'opacity-100' : 'opacity-0',
+          )}
+        />
       </div>
 
       {/* Layer 2: Minimalist Whiteboard / Infinite-Canvas Dot Grid */}
       <div
-        className="absolute inset-0 transition-opacity duration-500 ease-out motion-reduce:transition-none"
+        className="absolute inset-0"
         style={{
           backgroundImage: canvasDotPattern,
           backgroundSize: `${dotSpacing}px ${dotSpacing}px`,
@@ -297,31 +215,19 @@ export function ContinuousSkyBg({
             fill="none"
             className={cn('sky-star-drift absolute', star.className)}
             style={{
-              opacity: isLightVariant ? star.opacity * 0.78 : star.opacity,
+              opacity: star.opacity,
               animationDuration: star.duration,
               animationDelay: star.delay,
-              filter: isLightVariant
-                ? 'drop-shadow(0 0 4px rgba(255, 255, 255, 0.92)) drop-shadow(0 0 9px rgba(123, 164, 255, 0.48))'
-                : 'drop-shadow(0 0 5px rgba(255, 255, 255, 0.92)) drop-shadow(0 0 11px rgba(178, 206, 255, 0.65))',
+              filter:
+                'drop-shadow(0 0 4px rgba(255, 255, 255, 0.92)) drop-shadow(0 0 9px rgba(123, 164, 255, 0.48))',
             }}
           >
-            <circle
-              cx="16"
-              cy="16"
-              r="4.5"
-              fill={
-                isLightVariant
-                  ? 'rgba(123, 164, 255, 0.24)'
-                  : 'rgba(255, 255, 255, 0.24)'
-              }
-            />
+            <circle cx="16" cy="16" r="4.5" fill="rgba(123, 164, 255, 0.24)" />
             <path
               d="M16 1.5C16.75 10.6 21.4 15.25 30.5 16C21.4 16.75 16.75 21.4 16 30.5C15.25 21.4 10.6 16.75 1.5 16C10.6 15.25 15.25 10.6 16 1.5Z"
-              fill={isLightVariant ? '#7BA4FF' : '#ffffff'}
+              fill="#7BA4FF"
             />
-            {isLightVariant ? (
-              <circle cx="16" cy="16" r="2.1" fill="#FFFFFF" />
-            ) : null}
+            <circle cx="16" cy="16" r="2.1" fill="#FFFFFF" />
           </svg>
         ))}
       </div>

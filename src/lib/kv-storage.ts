@@ -1,3 +1,5 @@
+import { promises as fs } from 'fs';
+import path from 'path';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 
 export interface CloudflareKvLike {
@@ -5,6 +7,8 @@ export interface CloudflareKvLike {
   put(key: string, value: string): Promise<void>;
   delete(key: string): Promise<void>;
 }
+
+const LOCAL_SECRETS_FILE = path.join(process.cwd(), 'data', '.secrets.json');
 
 /**
  * Resolves the `JVRG_KV` Cloudflare Workers KV binding when running on
@@ -45,4 +49,71 @@ export async function getRuntimeEnvVar(name: string): Promise<string | undefined
   return typeof nodeVal === 'string' && nodeVal.trim().length > 0
     ? nodeVal.trim()
     : undefined;
+}
+
+async function readLocalSecretsMap(): Promise<Record<string, unknown>> {
+  try {
+    const raw = await fs.readFile(LOCAL_SECRETS_FILE, 'utf8');
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // No local secrets file yet
+  }
+  return {};
+}
+
+async function writeLocalSecretsMap(map: Record<string, unknown>): Promise<void> {
+  try {
+    await fs.mkdir(path.dirname(LOCAL_SECRETS_FILE), { recursive: true });
+    await fs.writeFile(LOCAL_SECRETS_FILE, JSON.stringify(map, null, 2), 'utf8');
+  } catch {
+    // Ignore read-only filesystem errors
+  }
+}
+
+/**
+ * Persists server-only integration credentials in Cloudflare Workers KV
+ * (`JVRG_KV`) when deployed, or in git-ignored `data/.secrets.json` locally.
+ * Credentials are NEVER returned to clients or written to `workspace.json`.
+ */
+export async function readPersistedSecret<T>(key: string): Promise<T | null> {
+  const kv = await getCloudflareKvBinding();
+  if (kv) {
+    try {
+      const raw = await kv.get(key, 'text');
+      if (!raw) return null;
+      return JSON.parse(raw) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  const map = await readLocalSecretsMap();
+  return (map[key] as T | undefined) ?? null;
+}
+
+export async function writePersistedSecret<T>(key: string, value: T): Promise<void> {
+  const kv = await getCloudflareKvBinding();
+  if (kv) {
+    await kv.put(key, JSON.stringify(value));
+    return;
+  }
+
+  const map = await readLocalSecretsMap();
+  map[key] = value;
+  await writeLocalSecretsMap(map);
+}
+
+export async function deletePersistedSecret(key: string): Promise<void> {
+  const kv = await getCloudflareKvBinding();
+  if (kv) {
+    await kv.delete(key);
+    return;
+  }
+
+  const map = await readLocalSecretsMap();
+  delete map[key];
+  await writeLocalSecretsMap(map);
 }
