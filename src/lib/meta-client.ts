@@ -805,28 +805,65 @@ async function syncFacebookPage(
   videos: MetaVideoItem[];
 }> {
   const encodedId = encodeURIComponent(fbPageId);
-  const pageRes = await fetchMetaGraph(
-    `/${encodedId}?fields=name,followers_count,fan_count`,
+  let pageName: string | undefined;
+  let followers = 0;
+  let effectiveToken = accessToken;
+  let resolvedFromAccounts = false;
+
+  // Exchange User Access Token for Page Access Token via /me/accounts when available
+  const accountsRes = await fetchMetaGraph(
+    '/me/accounts?fields=id,name,access_token,followers_count,fan_count&limit=100',
     accessToken,
-  );
-  if (!pageRes.ok) {
-    throw classifyMetaError(pageRes, 'Página do Facebook');
+  ).catch(() => null);
+
+  if (
+    accountsRes &&
+    accountsRes.ok &&
+    isRecord(accountsRes.body) &&
+    Array.isArray(accountsRes.body.data)
+  ) {
+    const matched = accountsRes.body.data
+      .filter(isRecord)
+      .find((entry) => readString(entry.id) === fbPageId);
+
+    if (matched) {
+      resolvedFromAccounts = true;
+      pageName = readString(matched.name);
+      followers = Math.max(
+        0,
+        Math.round(readNumber(matched.followers_count) ?? readNumber(matched.fan_count) ?? 0),
+      );
+      const pageToken = readString(matched.access_token);
+      if (pageToken) {
+        effectiveToken = pageToken;
+      }
+    }
   }
 
-  const pageBody = isRecord(pageRes.body) ? pageRes.body : {};
-  const pageName = readString(pageBody.name);
-  const followers = Math.max(
-    0,
-    Math.round(readNumber(pageBody.followers_count) ?? readNumber(pageBody.fan_count) ?? 0),
-  );
+  if (!resolvedFromAccounts) {
+    const pageRes = await fetchMetaGraph(
+      `/${encodedId}?fields=name,followers_count,fan_count`,
+      accessToken,
+    );
+    if (!pageRes.ok) {
+      throw classifyMetaError(pageRes, 'Página do Facebook');
+    }
+
+    const pageBody = isRecord(pageRes.body) ? pageRes.body : {};
+    pageName = readString(pageBody.name);
+    followers = Math.max(
+      0,
+      Math.round(readNumber(pageBody.followers_count) ?? readNumber(pageBody.fan_count) ?? 0),
+    );
+  }
 
   const [videosRes, ...insightResults] = await Promise.all([
     fetchMetaGraph(
       `/${encodedId}/videos?fields=id,title,description,created_time,views,permalink_url,likes.summary(true)&limit=10`,
-      accessToken,
+      effectiveToken,
     ).catch(() => null),
     ...windows.map((window) =>
-      fetchFbInsightsForWindow(fbPageId, accessToken, window, dailyMap).catch((err) => {
+      fetchFbInsightsForWindow(fbPageId, effectiveToken, window, dailyMap).catch((err) => {
         if (err instanceof MetaClientError && err.code === 'UNAUTHORIZED') {
           throw err;
         }
