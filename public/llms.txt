@@ -1,0 +1,59 @@
+# JVRG Infinite Sky — AI Agent Discovery Manifest (llms.txt)
+
+> Multi-brand visual command center (Obsidian Knowledge Graph, 3D Isometric Funnel Phases, Meta FB/IG Views Analytics, Whop Sales & Webhook Sync, and 3D Interactive World Traffic Globe) deployed on Cloudflare Workers with persistent Workers KV storage.
+
+## Live Machine-Readable Control API
+
+Any AI agent (Claude, Gemini, GPT, Antigravity, Codex, Cursor, custom HTTP agents) can inspect and mutate brands, funnels, URLs, stats, graph branches, checklists, and traffic telemetry directly via HTTP JSON:
+
+- **Discover schema & live state:** `GET /api/agent`
+- **Execute agent mutation:** `POST /api/agent`
+  - Optional header when `AGENT_API_KEY` secret is configured: `Authorization: Bearer <AGENT_API_KEY>` or `X-Agent-Key: <AGENT_API_KEY>`
+
+### Supported `POST /api/agent` Actions
+
+1. `create_brand` — Add a new brand constellation
+   ```json
+   {
+     "action": "create_brand",
+     "name": "Nova Brand",
+     "niche": "Western Apparel",
+     "tagline": "Organic IG/FB Reels -> Whop Checkout",
+     "status": "active",
+     "tone": "cobalt",
+     "siteUrl": "https://novabrand.whop.site",
+     "whopProductUrl": "https://whop.com/novabrand",
+     "instagramUrl": "https://instagram.com/novabrand",
+     "facebookUrl": "https://facebook.com/novabrand",
+     "revenueTarget": 100000,
+     "viewsTarget": 1000000
+   }
+   ```
+2. `update_brand_meta` — Update `name`, `niche`, `tagline`, `status`, `tone`, `logoImage`
+3. `delete_brand` — Remove a brand (`{ "action": "delete_brand", "brandId": "..." }`)
+4. `select_brand` — Switch active brand (`{ "action": "select_brand", "brandId": "..." }`)
+5. `set_data_mode` — Switch between `'live'` and `'preview'`
+6. `update_stats` — Update `views`, `viewsTarget`, `bioClicks`, `whopSales`, `revenue`, `revenueTarget`, `videosPosted`, `instagramFollowers`
+7. `update_urls` — Update `siteUrl`, `whopProductUrl`, `instagramUrl`, `facebookUrl`
+8. `add_branch` — Add a new graph/phase node (`brandId`, `phaseId`, `label`, `description`, `url?`)
+9. `toggle_checklist` — Toggle a phase checklist item (`brandId`, `phaseId`, `itemId`)
+10. `add_checklist_item` — Add a checklist item (`brandId`, `phaseId`, `label`, `done?`)
+11. `record_traffic` — Send a site visit or checkout event to the 3D World Globe (`brandId`, `countryCode`, `source`, `event`, `revenue?`)
+
+## Direct REST Endpoints
+
+- `GET /api/brands` — Read full `WorkspaceData`
+- `POST /api/brands` — Create a brand (`CreateBrandPayload`)
+- `PATCH /api/brands` — Granular workspace updates (`select-brand`, `set-data-mode`, `move-brand-hub`, `move-branch`, `update-stats`, `update-brand-urls`, `add-branch`, `toggle-checklist`)
+- `GET /api/analytics?brandId=alma-west&timeframe=1d|7d|30d|1y&mode=preview|live` — Aggregated Meta + Whop + World Traffic snapshot
+- `GET /api/traffic/track?format=script&brandId=alma-west` — 1-line `<script>` pixel for external storefronts
+- `POST /api/traffic/track` — Ingest website visit / checkout event
+- `GET|POST /api/whop/sync` — Whop API status & 365-day payment sync
+- `GET|POST /api/whop/webhook` — Whop automatic checkout webhook (`payment.succeeded`, `membership.went_valid`)
+- `GET|POST /api/meta/sync` — Meta Graph API (Instagram & Facebook) daily views & Reels sync
+
+## Repository & Coding Agent Instructions
+
+- Read `AGENTS.md` at the repository root before editing source code.
+- Sales & checkout platform is **Whop** (never Hotmart).
+- Data persists automatically in **Cloudflare Workers KV (`JVRG_KV`)** in production and in `data/workspace.json` + `data/analytics.json` during local development.

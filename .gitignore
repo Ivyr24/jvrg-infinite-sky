@@ -1,0 +1,27 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# Next.js & OpenNext / Cloudflare build outputs
+/.next/
+/out/
+/.open-next/
+/.wrangler/
+/build
+
+# Runtime data & local secrets
+.env
+.env*.local
+data/*.tmp
+data/analytics.json
+data/workspace.json
+
+# Logs & OS
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+*.tsbuildinfo
+next-env.d.ts
