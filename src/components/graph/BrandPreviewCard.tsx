@@ -245,7 +245,7 @@ export function BrandPreviewCard({
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             className="space-y-4 [@media(max-height:780px)]:space-y-3"
           >
-            {/* Rich Brand Header: 44px Crest + Switzer Title + Niche + Tagline + Status Pills */}
+            {/* Rich Brand Header: 44px Crest + Switzer Title + Niche + Tagline + Status Pill & Close */}
             <header className="space-y-2.5">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-3">
@@ -274,25 +274,10 @@ export function BrandPreviewCard({
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-start gap-1.5">
-                  <div className="flex flex-col items-end gap-1.5">
-                    <MinimalStatusPill tone={statusMeta.tone} dot>
-                      {statusMeta.label}
-                    </MinimalStatusPill>
-                    <span
-                      aria-label={dataMode === 'live' ? 'Live data mode' : 'Preview data mode'}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-900/[0.07] bg-white/75 px-2 py-0.5 text-[10px] font-medium text-slate-500"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          'h-1.5 w-1.5 rounded-full',
-                          dataMode === 'live' ? 'bg-[#147A4B]' : 'bg-[#D97706]',
-                        )}
-                      />
-                      {dataMode === 'live' ? 'Live' : 'Preview'}
-                    </span>
-                  </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <MinimalStatusPill tone={statusMeta.tone} dot>
+                    {statusMeta.label}
+                  </MinimalStatusPill>
 
                   {onClose ? (
                     <button

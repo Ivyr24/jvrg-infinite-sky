@@ -4,8 +4,6 @@ import * as React from 'react';
 import {
   SKY_ANIM_A,
   SKY_ANIM_B,
-  SKY_LANDSCAPE_A,
-  SKY_LANDSCAPE_B,
   type SkyBackdropVariant,
 } from '@/lib/art-system';
 import { cn } from '@/lib/utils';
@@ -58,36 +56,11 @@ const UPPER_SKY_SPARKLES: readonly SparkleStarSpec[] = [
   },
 ];
 
-const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
-
-function subscribeReducedMotion(onStoreChange: () => void): () => void {
-  if (typeof window === 'undefined' || !window.matchMedia) {
-    return () => {};
-  }
-  const mql = window.matchMedia(REDUCED_MOTION_QUERY);
-  mql.addEventListener('change', onStoreChange);
-  return () => {
-    mql.removeEventListener('change', onStoreChange);
-  };
-}
-
-function getClientReducedMotion(): boolean {
-  if (typeof window === 'undefined' || !window.matchMedia) {
-    return false;
-  }
-  return window.matchMedia(REDUCED_MOTION_QUERY).matches;
-}
-
-function getServerReducedMotion(): boolean {
-  return false;
-}
-
 /**
- * Sky Stipple v12 continuous widescreen animated sky backdrop for JVRG Infinite Sky.
- * Renders two clean, zero-noise animated WebP infinite cloud loops (`'light-a'` and
- * `'light-b'`) directly inside `<img>` elements (GIF-like infinite looping with full
- * 24-bit smooth pastel gradients), bounded 0.14x tanh parallax, minimalist whiteboard
- * canvas micro-dots, and automatic `prefers-reduced-motion` static fallback.
+ * Sky Stipple v13 continuous widescreen animated GIF sky backdrop for JVRG Infinite Sky.
+ * Renders two true infinite-looping `.gif` cloud skies (`'light-a'` and `'light-b'`)
+ * directly via `<img>` with bounded 0.14x tanh parallax, minimalist whiteboard
+ * micro-dot canvas, and 3 delicate upper-sky sparkle stars.
  */
 export function ContinuousSkyBg({
   offsetX = 0,
@@ -98,12 +71,6 @@ export function ContinuousSkyBg({
 }: ContinuousSkyBgProps) {
   const safeVariant: SkyBackdropVariant =
     variant === 'light-b' ? 'light-b' : 'light-a';
-
-  const prefersReducedMotion = React.useSyncExternalStore(
-    subscribeReducedMotion,
-    getClientReducedMotion,
-    getServerReducedMotion,
-  );
 
   const safeOffsetX = Number.isFinite(offsetX) ? offsetX : 0;
   const safeOffsetY = Number.isFinite(offsetY) ? offsetY : 0;
@@ -138,9 +105,6 @@ export function ContinuousSkyBg({
   const starShiftY =
     Math.round(Math.tanh((safeOffsetY * 0.06) / 18) * 18 * 10) / 10;
 
-  const srcA = prefersReducedMotion ? SKY_LANDSCAPE_A : SKY_ANIM_A;
-  const srcB = prefersReducedMotion ? SKY_LANDSCAPE_B : SKY_ANIM_B;
-
   const canvasDotPattern =
     'radial-gradient(circle 1.25px at 1.5px 1.5px, rgba(30, 64, 175, 0.24) 0%, rgba(30, 64, 175, 0.16) 65%, transparent 100%)';
 
@@ -154,7 +118,7 @@ export function ContinuousSkyBg({
       )}
       style={{ backgroundColor: '#EEF5FF' }}
     >
-      {/* Layer 1: Clean Animated Infinite-Loop Sky Scenes (Claro A & Claro B) */}
+      {/* Layer 1: True Infinite-Loop Animated GIF Sky Scenes (Claro A & Claro B) */}
       <div
         className="absolute -inset-[8%] will-change-transform"
         style={{
@@ -162,28 +126,25 @@ export function ContinuousSkyBg({
         }}
       >
         <img
-          src={srcA}
+          src={SKY_ANIM_A}
           alt=""
           aria-hidden="true"
           draggable={false}
-          decoding="async"
           fetchPriority="high"
           data-active={safeVariant === 'light-a' ? 'true' : 'false'}
           className={cn(
-            'absolute inset-0 block h-full w-full object-cover object-center transition-opacity duration-500 ease-out motion-reduce:transition-none',
+            'absolute inset-0 block h-full w-full object-cover object-center transition-opacity duration-500 ease-out',
             safeVariant === 'light-a' ? 'opacity-100' : 'opacity-0',
           )}
         />
         <img
-          src={srcB}
+          src={SKY_ANIM_B}
           alt=""
           aria-hidden="true"
           draggable={false}
-          decoding="async"
-          loading={safeVariant === 'light-b' ? 'eager' : 'lazy'}
           data-active={safeVariant === 'light-b' ? 'true' : 'false'}
           className={cn(
-            'absolute inset-0 block h-full w-full object-cover object-center transition-opacity duration-500 ease-out motion-reduce:transition-none',
+            'absolute inset-0 block h-full w-full object-cover object-center transition-opacity duration-500 ease-out',
             safeVariant === 'light-b' ? 'opacity-100' : 'opacity-0',
           )}
         />

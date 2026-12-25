@@ -2,11 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { readAnalyticsStore, saveMetaSyncSnapshot } from '@/lib/analytics-store';
 import {
   clearPersistedMetaCredentials,
+  clearPersistedMetaDiagnostics,
   fetchMetaSummary,
   getMetaPublicConfigStatusAsync,
   MetaClientError,
+  readPersistedMetaDiagnostics,
   resolveMetaCredentialsAsync,
   savePersistedMetaCredentials,
+  savePersistedMetaDiagnostics,
 } from '@/lib/meta-client';
 import type { MetaConfigStatus, WorkspaceData } from '@/lib/types';
 import { mutateWorkspace, readWorkspace } from '@/lib/workspace-store';
@@ -31,7 +34,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         : workspace.activeBrandId) || workspace.brands[0]?.id || 'alma-west';
 
     const savedStatus = analytics.brands[targetBrandId]?.meta?.status;
-    const publicConfig = await getMetaPublicConfigStatusAsync();
+    const [publicConfig, diagnostics] = await Promise.all([
+      getMetaPublicConfigStatusAsync(),
+      readPersistedMetaDiagnostics(targetBrandId),
+    ]);
 
     const status: MetaConfigStatus = {
       connected: publicConfig.configured ? (savedStatus?.connected ?? true) : false,
@@ -42,11 +48,20 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       error: savedStatus?.error,
     };
 
+    const igLinked =
+      diagnostics?.igLinked ??
+      Boolean(savedStatus?.instagramUsername || publicConfig.hasIgAccountId);
+
     return NextResponse.json({
       ...status,
       configured: publicConfig.configured,
       hasIgAccountId: publicConfig.hasIgAccountId,
       hasFbPageId: publicConfig.hasFbPageId,
+      missingPermissions: publicConfig.configured
+        ? (diagnostics?.missingPermissions ?? [])
+        : [],
+      warning: publicConfig.configured ? diagnostics?.warning : undefined,
+      igLinked: publicConfig.configured ? igLinked : false,
     });
   } catch {
     return NextResponse.json(
@@ -56,6 +71,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         configured: false,
         hasIgAccountId: false,
         hasFbPageId: false,
+        missingPermissions: [],
+        warning: undefined,
+        igLinked: false,
         error: 'Não foi possível consultar o status da integração Meta.',
       },
       { status: 200 },
@@ -106,7 +124,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     initialWorkspace.brands[0];
 
   if (clearKey) {
-    await clearPersistedMetaCredentials();
+    await Promise.all([
+      clearPersistedMetaCredentials(),
+      clearPersistedMetaDiagnostics(targetBrand.id),
+    ]);
     const publicConfig = await getMetaPublicConfigStatusAsync();
     const clearedStatus: MetaConfigStatus = {
       connected: false,
@@ -125,6 +146,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       configured: publicConfig.configured,
       hasIgAccountId: publicConfig.hasIgAccountId,
       hasFbPageId: publicConfig.hasFbPageId,
+      missingPermissions: [],
+      warning: undefined,
+      igLinked: false,
       message: 'Credenciais Meta removidas.',
     });
   }
@@ -178,10 +202,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     });
 
     // Persist credentials server-side in KV (survives page refreshes & Worker restarts)
-    if (bodyAccessToken || bodyIgAccountId || bodyFbPageId) {
+    const effectiveIgIdToSave =
+      bodyIgAccountId ??
+      (!credentials.igAccountId ? summary.discoveredIgAccountId : undefined);
+    if (bodyAccessToken || effectiveIgIdToSave || bodyFbPageId) {
       await savePersistedMetaCredentials({
         accessToken: bodyAccessToken,
-        igAccountId: bodyIgAccountId,
+        igAccountId: effectiveIgIdToSave,
         fbPageId: bodyFbPageId,
       });
     }
@@ -195,13 +222,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       error: undefined,
     };
 
-    await saveMetaSyncSnapshot(targetBrand.id, {
-      status: metaStatus,
-      instagramFollowers: summary.instagramFollowers,
-      facebookFollowers: summary.facebookFollowers,
-      dailyPoints: summary.dailyPoints,
-      topVideos: summary.topVideos,
-    });
+    await Promise.all([
+      saveMetaSyncSnapshot(targetBrand.id, {
+        status: metaStatus,
+        instagramFollowers: summary.instagramFollowers,
+        facebookFollowers: summary.facebookFollowers,
+        dailyPoints: summary.dailyPoints,
+        topVideos: summary.topVideos,
+      }),
+      savePersistedMetaDiagnostics(targetBrand.id, {
+        missingPermissions: summary.missingPermissions,
+        warning: summary.warning,
+        igLinked: summary.igLinked,
+        discoveredIgAccountId: summary.discoveredIgAccountId,
+        discoveredIgUsername: summary.instagramUsername,
+      }),
+    ]);
 
     const { workspace } = await mutateWorkspace((ws) => {
       const nextBrands = ws.brands.map((brand) => {
@@ -230,6 +266,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     const publicConfig = await getMetaPublicConfigStatusAsync();
 
+    const statParts: string[] = [
+      `${summary.views30d.toLocaleString('pt-BR')} views`,
+    ];
+    if (summary.facebookFollowers > 0) {
+      statParts.push(`${summary.facebookFollowers.toLocaleString('pt-BR')} seg. FB`);
+    }
+    if (summary.instagramFollowers > 0) {
+      statParts.push(`${summary.instagramFollowers.toLocaleString('pt-BR')} seg. IG`);
+    }
+    const baseMessage = `Meta sincronizada (${statParts.join(' · ')}).`;
+
     return NextResponse.json({
       synced: true,
       workspace,
@@ -237,6 +284,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       configured: publicConfig.configured,
       hasIgAccountId: publicConfig.hasIgAccountId,
       hasFbPageId: publicConfig.hasFbPageId,
+      missingPermissions: summary.missingPermissions,
+      warning: summary.warning,
+      igLinked: summary.igLinked,
       summary: {
         totalViews: summary.totalViews,
         views30d: summary.views30d,
@@ -247,7 +297,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         daysSynced: summary.dailyPoints.length,
         videosSynced: summary.topVideos.length,
       },
-      message: `Meta sincronizada (${summary.views30d.toLocaleString('pt-BR')} views · ${summary.instagramFollowers.toLocaleString('pt-BR')} seguidores IG).`,
+      message:
+        summary.warning && summary.views30d === 0
+          ? summary.warning
+          : baseMessage,
     });
   } catch (error) {
     const message =
@@ -273,6 +326,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       configured: publicConfig.configured,
       hasIgAccountId: publicConfig.hasIgAccountId,
       hasFbPageId: publicConfig.hasFbPageId,
+      missingPermissions: [],
+      warning: undefined,
+      igLinked: false,
       message,
       error: message,
     });

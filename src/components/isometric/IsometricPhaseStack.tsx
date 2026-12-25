@@ -693,7 +693,7 @@ export function IsometricPhaseStack({
   return (
     <section
       className={cn(
-        'flex h-full min-h-0 w-full flex-col overflow-hidden rounded-[22px] border border-white/75 bg-white/76 shadow-[0_20px_54px_rgba(14,32,96,0.10)] backdrop-blur-xl select-none',
+        'flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-[22px] border border-white/75 bg-white/76 shadow-[0_20px_54px_rgba(14,32,96,0.10)] backdrop-blur-xl select-none',
         className,
       )}
       aria-label={`Arquitetura isométrica 3D de ${brand.name}`}
@@ -807,11 +807,11 @@ export function IsometricPhaseStack({
       </nav>
 
       {/* Main Stage Body: 30° Modular Isometric 3D Architecture SVG */}
-      <div className="relative flex min-h-0 flex-1 items-center justify-center px-3 py-1 [@media(max-height:780px)]:px-2 [@media(max-height:780px)]:py-0.5">
+      <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden px-3 py-1 [@media(max-height:780px)]:px-2 [@media(max-height:780px)]:py-0.5">
           <svg
             viewBox={`0 0 ${SVG_W} ${SVG_H}`}
             preserveAspectRatio="xMidYMid meet"
-            className="h-full max-h-full w-full max-w-full overflow-visible"
+            className="h-full max-h-full w-full max-w-full"
             role="img"
             aria-label={`Diagrama isométrico 3D de 4 etapas para ${brand.name}`}
           >

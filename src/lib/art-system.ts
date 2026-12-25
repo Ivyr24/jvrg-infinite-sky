@@ -13,8 +13,8 @@ export type SkyBackdropVariant = 'light-a' | 'light-b';
 export const SKY_HD_ASSET = '/assets/sky-hd-16x9.jpg' as const;
 export const SKY_LANDSCAPE_A = '/assets/sky-landscape-air-a.jpg' as const;
 export const SKY_LANDSCAPE_B = '/assets/sky-landscape-horizon-b.jpg' as const;
-export const SKY_ANIM_A = '/assets/sky-light-a-anim.webp' as const;
-export const SKY_ANIM_B = '/assets/sky-light-b-anim.webp' as const;
+export const SKY_ANIM_A = '/assets/sky-light-a.gif?v=13' as const;
+export const SKY_ANIM_B = '/assets/sky-light-b.gif?v=13' as const;
 
 export const ORB_ASSETS = {
   sunlit: '/assets/orbs/orb-sunlit.png',

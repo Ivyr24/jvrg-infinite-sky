@@ -8,11 +8,36 @@ import type { MetaConfigSource, MetaDailyPoint, MetaVideoItem } from '@/lib/type
 
 const META_GRAPH_BASE_URL = 'https://graph.facebook.com/v21.0';
 const META_KV_SECRET_KEY = 'secrets:meta';
+const META_KV_DIAGNOSTICS_PREFIX = 'meta:diagnostics:';
 const META_TIMEOUT_MS = 8_000;
 const META_INSIGHT_WINDOW_DAYS = 30;
 const META_DEFAULT_LOOKBACK_DAYS = 90;
 const META_MAX_LOOKBACK_DAYS = 365;
 const META_MAX_VIDEO_INSIGHTS = 10;
+
+const REQUIRED_META_PERMISSIONS = [
+  'pages_read_engagement',
+  'read_insights',
+  'instagram_basic',
+  'instagram_manage_insights',
+] as const;
+
+const MODERN_FB_INSIGHT_METRICS = [
+  'page_media_view',
+  'page_views_total',
+  'page_video_views',
+  'page_post_engagements',
+  'page_impressions_unique',
+] as const;
+
+export interface MetaDiagnostics {
+  missingPermissions: string[];
+  warning?: string;
+  igLinked: boolean;
+  discoveredIgAccountId?: string;
+  discoveredIgUsername?: string;
+  updatedAt?: string;
+}
 
 interface RuntimeMetaStore {
   accessToken?: string;
@@ -22,6 +47,52 @@ interface RuntimeMetaStore {
 
 declare global {
   var __jvrgMetaRuntimeStore: RuntimeMetaStore | undefined;
+  var __jvrgMetaDiagnosticsStore: Record<string, MetaDiagnostics> | undefined;
+}
+
+function getRuntimeDiagnosticsStore(): Record<string, MetaDiagnostics> {
+  if (!globalThis.__jvrgMetaDiagnosticsStore) {
+    globalThis.__jvrgMetaDiagnosticsStore = {};
+  }
+  return globalThis.__jvrgMetaDiagnosticsStore;
+}
+
+export async function savePersistedMetaDiagnostics(
+  brandId: string,
+  diagnostics: MetaDiagnostics,
+): Promise<void> {
+  const stamped: MetaDiagnostics = {
+    missingPermissions: Array.isArray(diagnostics.missingPermissions)
+      ? diagnostics.missingPermissions
+      : [],
+    warning: diagnostics.warning,
+    igLinked: Boolean(diagnostics.igLinked),
+    discoveredIgAccountId: diagnostics.discoveredIgAccountId,
+    discoveredIgUsername: diagnostics.discoveredIgUsername,
+    updatedAt: new Date().toISOString(),
+  };
+  getRuntimeDiagnosticsStore()[brandId] = stamped;
+  await writePersistedSecret(`${META_KV_DIAGNOSTICS_PREFIX}${brandId}`, stamped).catch(
+    () => undefined,
+  );
+}
+
+export async function readPersistedMetaDiagnostics(
+  brandId: string,
+): Promise<MetaDiagnostics | null> {
+  const persisted = await readPersistedSecret<MetaDiagnostics>(
+    `${META_KV_DIAGNOSTICS_PREFIX}${brandId}`,
+  ).catch(() => null);
+  if (persisted && typeof persisted.igLinked === 'boolean') {
+    getRuntimeDiagnosticsStore()[brandId] = persisted;
+    return persisted;
+  }
+  return getRuntimeDiagnosticsStore()[brandId] ?? null;
+}
+
+export async function clearPersistedMetaDiagnostics(brandId: string): Promise<void> {
+  delete getRuntimeDiagnosticsStore()[brandId];
+  await deletePersistedSecret(`${META_KV_DIAGNOSTICS_PREFIX}${brandId}`).catch(() => undefined);
 }
 
 function getRuntimeMetaStore(): RuntimeMetaStore {
@@ -270,6 +341,10 @@ export interface MetaSummaryResult {
   dailyPoints: MetaDailyPoint[];
   topVideos: MetaVideoItem[];
   syncedAt: string;
+  missingPermissions: string[];
+  warning?: string;
+  igLinked: boolean;
+  discoveredIgAccountId?: string;
 }
 
 type RawRecord = Record<string, unknown>;
@@ -475,8 +550,10 @@ interface DailyAccumulator {
   facebookViews: number;
   instagramReach: number;
   facebookReach: number;
+  facebookEngagements: number;
   bioClicks: number;
   hasExplicitIgViews: boolean;
+  hasExplicitFbViews: boolean;
 }
 
 function getOrCreateDaily(
@@ -490,8 +567,10 @@ function getOrCreateDaily(
       facebookViews: 0,
       instagramReach: 0,
       facebookReach: 0,
+      facebookEngagements: 0,
       bioClicks: 0,
       hasExplicitIgViews: false,
+      hasExplicitFbViews: false,
     };
     map.set(dateKey, acc);
   }
@@ -572,10 +651,22 @@ function applyFbInsightData(
       const val = extractInsightNumericValue(rawEntry.value);
       const acc = getOrCreateDaily(dailyMap, dateKey);
 
-      if (metricName === 'page_video_views') {
+      if (
+        metricName === 'page_media_view' ||
+        metricName === 'page_views_total' ||
+        metricName === 'page_video_views'
+      ) {
         acc.facebookViews = Math.max(acc.facebookViews, val);
-      } else if (metricName === 'page_impressions' || metricName === 'page_impressions_unique') {
+        if (val > 0) {
+          acc.hasExplicitFbViews = true;
+        }
+      } else if (
+        metricName === 'page_impressions_unique' ||
+        metricName === 'page_impressions'
+      ) {
         acc.facebookReach = Math.max(acc.facebookReach, val);
+      } else if (metricName === 'page_post_engagements') {
+        acc.facebookEngagements = Math.max(acc.facebookEngagements, val);
       }
     }
   }
@@ -632,8 +723,10 @@ async function fetchFbInsightsForWindow(
   const encodedId = encodeURIComponent(fbPageId);
   const baseQuery = `period=day&since=${window.since}&until=${window.until}`;
 
+  // Try modern v21+ metrics together first for minimal latency; fall back individually
+  // so a single deprecated or unavailable metric NEVER zeroes out the remaining metrics.
   const combinedRes = await fetchMetaGraph(
-    `/${encodedId}/insights?metric=page_video_views,page_impressions&${baseQuery}`,
+    `/${encodedId}/insights?metric=${MODERN_FB_INSIGHT_METRICS.join(',')}&${baseQuery}`,
     accessToken,
   );
   if (combinedRes.ok) {
@@ -644,9 +737,8 @@ async function fetchFbInsightsForWindow(
     throw classifyMetaError(combinedRes, 'Facebook Page Insights');
   }
 
-  const fallbackMetrics = ['page_video_views', 'page_impressions'];
   const results = await Promise.allSettled(
-    fallbackMetrics.map((metric) =>
+    MODERN_FB_INSIGHT_METRICS.map((metric) =>
       fetchMetaGraph(`/${encodedId}/insights?metric=${metric}&${baseQuery}`, accessToken),
     ),
   );
@@ -794,6 +886,114 @@ async function syncInstagramAccount(
   return { username, followers, videos };
 }
 
+interface DiscoveredIgAccount {
+  id: string;
+  username?: string;
+  followers: number;
+  pageId?: string;
+  pageName?: string;
+}
+
+function parseLinkedIgAccount(
+  container: RawRecord,
+  pageId?: string,
+  pageName?: string,
+): DiscoveredIgAccount | undefined {
+  const igObj = isRecord(container.instagram_business_account)
+    ? container.instagram_business_account
+    : undefined;
+  const igId = readString(igObj?.id);
+  if (!igId) {
+    return undefined;
+  }
+  const rawUser = readString(igObj?.username);
+  return {
+    id: igId,
+    username: rawUser ? (rawUser.startsWith('@') ? rawUser : `@${rawUser}`) : undefined,
+    followers: Math.max(0, Math.round(readNumber(igObj?.followers_count) ?? 0)),
+    pageId,
+    pageName,
+  };
+}
+
+function extractPostInsightViews(post: RawRecord): number {
+  const insightsObj = isRecord(post.insights) ? post.insights : undefined;
+  const data = insightsObj && Array.isArray(insightsObj.data) ? insightsObj.data : [];
+  let best = 0;
+
+  for (const rawMetric of data) {
+    if (!isRecord(rawMetric)) continue;
+    const name = readString(rawMetric.name)?.toLowerCase();
+    if (
+      name !== 'post_media_view' &&
+      name !== 'post_video_views' &&
+      name !== 'post_impressions'
+    ) {
+      continue;
+    }
+    const values = Array.isArray(rawMetric.values) ? rawMetric.values : [];
+    for (const entry of values) {
+      if (!isRecord(entry)) continue;
+      const val = extractInsightNumericValue(entry.value);
+      if (val > best) {
+        best = val;
+      }
+    }
+  }
+
+  return best;
+}
+
+async function inspectTokenPermissions(accessToken: string): Promise<{
+  checked: boolean;
+  granted: Set<string>;
+  missing: string[];
+}> {
+  const res = await fetchMetaGraph('/me/permissions', accessToken).catch(() => null);
+  if (!res || !res.ok || !isRecord(res.body) || !Array.isArray(res.body.data)) {
+    return { checked: false, granted: new Set(), missing: [] };
+  }
+
+  const granted = new Set<string>();
+  for (const entry of res.body.data) {
+    if (!isRecord(entry)) continue;
+    const perm = readString(entry.permission)?.toLowerCase();
+    const status = readString(entry.status)?.toLowerCase();
+    if (perm && status === 'granted') {
+      granted.add(perm);
+    }
+  }
+
+  const missing = REQUIRED_META_PERMISSIONS.filter((perm) => !granted.has(perm));
+  return { checked: true, granted, missing };
+}
+
+async function discoverOtherLinkedIgAccounts(
+  accessToken: string,
+  excludePageId?: string,
+): Promise<DiscoveredIgAccount[]> {
+  const res = await fetchMetaGraph(
+    '/me/accounts?fields=id,name,instagram_business_account{id,username,followers_count,media_count}&limit=50',
+    accessToken,
+  ).catch(() => null);
+
+  if (!res || !res.ok || !isRecord(res.body) || !Array.isArray(res.body.data)) {
+    return [];
+  }
+
+  const discovered: DiscoveredIgAccount[] = [];
+  for (const entry of res.body.data) {
+    if (!isRecord(entry)) continue;
+    const pageId = readString(entry.id);
+    if (excludePageId && pageId === excludePageId) continue;
+    const ig = parseLinkedIgAccount(entry, pageId, readString(entry.name));
+    if (ig) {
+      discovered.push(ig);
+    }
+  }
+  return discovered;
+}
+
 async function syncFacebookPage(
   fbPageId: string,
   accessToken: string,
@@ -803,16 +1003,22 @@ async function syncFacebookPage(
   pageName?: string;
   followers: number;
   videos: MetaVideoItem[];
+  linkedIgAccount?: DiscoveredIgAccount;
+  otherLinkedIgAccounts: DiscoveredIgAccount[];
+  contentViewsByDate: Map<string, number>;
 }> {
   const encodedId = encodeURIComponent(fbPageId);
   let pageName: string | undefined;
   let followers = 0;
   let effectiveToken = accessToken;
   let resolvedFromAccounts = false;
+  let linkedIgAccount: DiscoveredIgAccount | undefined;
+  const otherLinkedIgAccounts: DiscoveredIgAccount[] = [];
 
   // Exchange User Access Token for Page Access Token via /me/accounts when available
+  // and auto-discover linked Instagram Business Accounts on the target & sibling Pages.
   const accountsRes = await fetchMetaGraph(
-    '/me/accounts?fields=id,name,access_token,followers_count,fan_count&limit=100',
+    '/me/accounts?fields=id,name,access_token,followers_count,fan_count,instagram_business_account{id,username,followers_count,media_count}&limit=100',
     accessToken,
   ).catch(() => null);
 
@@ -822,44 +1028,81 @@ async function syncFacebookPage(
     isRecord(accountsRes.body) &&
     Array.isArray(accountsRes.body.data)
   ) {
-    const matched = accountsRes.body.data
-      .filter(isRecord)
-      .find((entry) => readString(entry.id) === fbPageId);
+    for (const entry of accountsRes.body.data) {
+      if (!isRecord(entry)) continue;
+      const entryId = readString(entry.id);
+      const entryName = readString(entry.name);
+      const entryIg = parseLinkedIgAccount(entry, entryId, entryName);
 
-    if (matched) {
-      resolvedFromAccounts = true;
-      pageName = readString(matched.name);
-      followers = Math.max(
-        0,
-        Math.round(readNumber(matched.followers_count) ?? readNumber(matched.fan_count) ?? 0),
-      );
-      const pageToken = readString(matched.access_token);
-      if (pageToken) {
-        effectiveToken = pageToken;
+      if (entryId === fbPageId) {
+        resolvedFromAccounts = true;
+        pageName = entryName;
+        followers = Math.max(
+          0,
+          Math.round(readNumber(entry.followers_count) ?? readNumber(entry.fan_count) ?? 0),
+        );
+        const pageToken = readString(entry.access_token);
+        if (pageToken) {
+          effectiveToken = pageToken;
+        }
+        if (entryIg) {
+          linkedIgAccount = entryIg;
+        }
+      } else if (entryIg) {
+        otherLinkedIgAccounts.push(entryIg);
       }
     }
   }
 
-  if (!resolvedFromAccounts) {
+  // Always verify direct Page details if not resolved from /me/accounts (or to discover IG link)
+  if (!resolvedFromAccounts || !linkedIgAccount) {
     const pageRes = await fetchMetaGraph(
-      `/${encodedId}?fields=name,followers_count,fan_count`,
-      accessToken,
-    );
-    if (!pageRes.ok) {
-      throw classifyMetaError(pageRes, 'Página do Facebook');
+      `/${encodedId}?fields=id,name,fan_count,followers_count,instagram_business_account{id,username,followers_count,media_count}`,
+      effectiveToken,
+    ).catch((err) => {
+      if (!resolvedFromAccounts) throw err;
+      return null;
+    });
+
+    if (!resolvedFromAccounts && (!pageRes || !pageRes.ok)) {
+      if (pageRes) {
+        throw classifyMetaError(pageRes, 'Página do Facebook');
+      }
+      throw new MetaClientError(
+        'Não foi possível consultar os dados da Página do Facebook.',
+        'NETWORK',
+      );
     }
 
-    const pageBody = isRecord(pageRes.body) ? pageRes.body : {};
-    pageName = readString(pageBody.name);
-    followers = Math.max(
-      0,
-      Math.round(readNumber(pageBody.followers_count) ?? readNumber(pageBody.fan_count) ?? 0),
-    );
+    if (pageRes && pageRes.ok && isRecord(pageRes.body)) {
+      pageName = pageName ?? readString(pageRes.body.name);
+      const directFollowers = Math.max(
+        0,
+        Math.round(
+          readNumber(pageRes.body.followers_count) ??
+            readNumber(pageRes.body.fan_count) ??
+            0,
+        ),
+      );
+      if (directFollowers > followers) {
+        followers = directFollowers;
+      }
+      linkedIgAccount =
+        linkedIgAccount ?? parseLinkedIgAccount(pageRes.body, fbPageId, pageName);
+    }
   }
 
-  const [videosRes, ...insightResults] = await Promise.all([
+  const [videosRes, reelsRes, postsRes, ...insightResults] = await Promise.all([
     fetchMetaGraph(
-      `/${encodedId}/videos?fields=id,title,description,created_time,views,permalink_url,likes.summary(true)&limit=10`,
+      `/${encodedId}/videos?fields=id,title,description,created_time,views,length,permalink_url,likes.summary(true)&limit=50`,
+      effectiveToken,
+    ).catch(() => null),
+    fetchMetaGraph(
+      `/${encodedId}/video_reels?fields=id,description,created_time,views,permalink_url&limit=50`,
+      effectiveToken,
+    ).catch(() => null),
+    fetchMetaGraph(
+      `/${encodedId}/posts?fields=id,message,created_time,permalink_url,insights.metric(post_media_view,post_video_views,post_impressions)&limit=25`,
       effectiveToken,
     ).catch(() => null),
     ...windows.map((window) =>
@@ -873,9 +1116,18 @@ async function syncFacebookPage(
   ]);
   void insightResults;
 
-  const videos: MetaVideoItem[] = [];
+  const videoMap = new Map<string, MetaVideoItem>();
+  const contentViewsByDate = new Map<string, number>();
+
+  const recordContentDateViews = (createdTime: unknown, views: number) => {
+    if (views <= 0) return;
+    const dateKey = normalizeGraphDateKey(createdTime);
+    if (!dateKey) return;
+    contentViewsByDate.set(dateKey, (contentViewsByDate.get(dateKey) ?? 0) + views);
+  };
+
   if (videosRes && videosRes.ok && isRecord(videosRes.body) && Array.isArray(videosRes.body.data)) {
-    const rawVideos = videosRes.body.data.filter(isRecord).slice(0, META_MAX_VIDEO_INSIGHTS);
+    const rawVideos = videosRes.body.data.filter(isRecord);
     for (let i = 0; i < rawVideos.length; i++) {
       const item = rawVideos[i];
       const id = readString(item.id) ?? `fb-vid-${i + 1}`;
@@ -895,7 +1147,8 @@ async function syncFacebookPage(
           : `https://www.facebook.com${rawPermalink.startsWith('/') ? '' : '/'}${rawPermalink}`
         : undefined;
 
-      videos.push({
+      recordContentDateViews(item.created_time, views);
+      videoMap.set(id, {
         id,
         platform: 'facebook',
         title,
@@ -907,12 +1160,79 @@ async function syncFacebookPage(
     }
   }
 
-  return { pageName, followers, videos };
+  if (reelsRes && reelsRes.ok && isRecord(reelsRes.body) && Array.isArray(reelsRes.body.data)) {
+    const rawReels = reelsRes.body.data.filter(isRecord);
+    for (let i = 0; i < rawReels.length; i++) {
+      const item = rawReels[i];
+      const id = readString(item.id) ?? `fb-reel-${i + 1}`;
+      const views = Math.max(0, Math.round(readNumber(item.views) ?? 0));
+      const existing = videoMap.get(id);
+      if (existing) {
+        if (views > existing.views) {
+          recordContentDateViews(item.created_time, views - existing.views);
+          existing.views = views;
+        }
+        continue;
+      }
+
+      const title = buildTitleFromCaption(readString(item.description), 'Reel Facebook');
+      const publishedAt = readString(item.created_time) ?? new Date().toISOString();
+      const rawPermalink = readString(item.permalink_url);
+      const permalink = rawPermalink
+        ? rawPermalink.startsWith('http')
+          ? rawPermalink
+          : `https://www.facebook.com${rawPermalink.startsWith('/') ? '' : '/'}${rawPermalink}`
+        : undefined;
+
+      recordContentDateViews(item.created_time, views);
+      videoMap.set(id, {
+        id,
+        platform: 'facebook',
+        title,
+        publishedAt,
+        views,
+        likes: 0,
+        permalink,
+      });
+    }
+  }
+
+  if (postsRes && postsRes.ok && isRecord(postsRes.body) && Array.isArray(postsRes.body.data)) {
+    const rawPosts = postsRes.body.data.filter(isRecord);
+    for (const post of rawPosts) {
+      const postViews = extractPostInsightViews(post);
+      if (postViews > 0) {
+        const postId = readString(post.id);
+        // Avoid double-counting a video/reel already counted above
+        const alreadyInVideos =
+          postId &&
+          (videoMap.has(postId) ||
+            (postId.includes('_') && videoMap.has(postId.split('_')[1] ?? '')));
+        if (!alreadyInVideos) {
+          recordContentDateViews(post.created_time, postViews);
+        }
+      }
+    }
+  }
+
+  const videos = Array.from(videoMap.values())
+    .sort((a, b) => b.views - a.views || b.likes - a.likes)
+    .slice(0, META_MAX_VIDEO_INSIGHTS);
+
+  return {
+    pageName,
+    followers,
+    videos,
+    linkedIgAccount,
+    otherLinkedIgAccounts,
+    contentViewsByDate,
+  };
 }
 
 /**
  * Fetches Instagram Business + Facebook Page daily views, reach, follower counts,
- * and recent top Reels/videos via Meta Graph API v21.0.
+ * permission diagnostics, auto-discovered Instagram Business accounts,
+ * and recent top Reels/videos via Meta Graph API v21.0+.
  * Never logs or echoes accessToken in errors or return values.
  */
 export async function fetchMetaSummary({
@@ -949,10 +1269,16 @@ export async function fetchMetaSummary({
   let instagramFollowers = 0;
   let facebookFollowers = 0;
   const collectedVideos: MetaVideoItem[] = [];
+  let discoveredIgAccount: DiscoveredIgAccount | undefined;
+  let otherLinkedIgAccounts: DiscoveredIgAccount[] = [];
+  let fbContentViewsByDate = new Map<string, number>();
 
   const tasks: Array<Promise<void>> = [];
   let firstError: MetaClientError | null = null;
   let succeededSources = 0;
+
+  // Query /me/permissions in parallel (non-fatal)
+  const permissionsPromise = inspectTokenPermissions(cleanToken);
 
   if (cleanIgId) {
     tasks.push(
@@ -985,6 +1311,9 @@ export async function fetchMetaSummary({
           facebookPageName = fb.pageName;
           facebookFollowers = fb.followers;
           collectedVideos.push(...fb.videos);
+          discoveredIgAccount = fb.linkedIgAccount;
+          otherLinkedIgAccounts = fb.otherLinkedIgAccounts;
+          fbContentViewsByDate = fb.contentViewsByDate;
           succeededSources += 1;
         })
         .catch((err) => {
@@ -1002,10 +1331,53 @@ export async function fetchMetaSummary({
     );
   }
 
-  await Promise.all(tasks);
+  const [permissionsInfo] = await Promise.all([permissionsPromise, Promise.all(tasks)]);
 
   if (succeededSources === 0 && firstError) {
     throw firstError;
+  }
+
+  // If Facebook Page has a linked Instagram Business Account and igAccountId wasn't explicitly set,
+  // automatically sync Instagram insights & videos right away!
+  if (!cleanIgId && discoveredIgAccount) {
+    try {
+      const ig = await syncInstagramAccount(
+        discoveredIgAccount.id,
+        cleanToken,
+        windows,
+        dailyMap,
+      );
+      instagramUsername = ig.username ?? discoveredIgAccount.username;
+      instagramFollowers =
+        ig.followers > 0 ? ig.followers : discoveredIgAccount.followers;
+      collectedVideos.push(...ig.videos);
+    } catch {
+      // Keep discovered IG profile metadata even if instagram_manage_insights is missing
+      instagramUsername = instagramUsername ?? discoveredIgAccount.username;
+      instagramFollowers =
+        instagramFollowers > 0 ? instagramFollowers : discoveredIgAccount.followers;
+    }
+  } else if (!cleanIgId && !discoveredIgAccount && otherLinkedIgAccounts.length === 0) {
+    // Check /me/accounts fallback if direct page fetch was used
+    otherLinkedIgAccounts = await discoverOtherLinkedIgAccounts(cleanToken, cleanFbId);
+  }
+
+  // If Page-level Facebook insights returned 0 views (or left dates at 0), merge real
+  // aggregated views from /videos, /video_reels, and /posts insights into dailyMap.
+  const totalPageInsightFbViews = Array.from(dailyMap.values()).reduce(
+    (sum, acc) => sum + acc.facebookViews,
+    0,
+  );
+  if (fbContentViewsByDate.size > 0) {
+    for (const [dateKey, contentViews] of fbContentViewsByDate.entries()) {
+      const acc = getOrCreateDaily(dailyMap, dateKey);
+      if (totalPageInsightFbViews === 0 || acc.facebookViews === 0) {
+        acc.facebookViews = Math.max(acc.facebookViews, contentViews);
+        if (contentViews > 0) {
+          acc.hasExplicitFbViews = true;
+        }
+      }
+    }
   }
 
   const dailyPoints: MetaDailyPoint[] = Array.from(dailyMap.entries())
@@ -1013,8 +1385,18 @@ export async function fetchMetaSummary({
     .map(([date, acc]) => {
       // Fallback IG views to IG reach only if neither views nor impressions were returned
       const igViews =
-        acc.instagramViews > 0 ? acc.instagramViews : acc.hasExplicitIgViews ? 0 : acc.instagramReach;
-      const fbViews = acc.facebookViews;
+        acc.instagramViews > 0
+          ? acc.instagramViews
+          : acc.hasExplicitIgViews
+            ? 0
+            : acc.instagramReach;
+      // Fallback FB views to unique page reach only if explicit views & video/post views are 0
+      const fbViews =
+        acc.facebookViews > 0
+          ? acc.facebookViews
+          : acc.hasExplicitFbViews
+            ? 0
+            : acc.facebookReach;
       return {
         date,
         label: formatShortDayMonth(date),
@@ -1040,6 +1422,61 @@ export async function fetchMetaSummary({
     .filter((p) => p.date >= cutoff30dKey)
     .reduce((sum, p) => sum + p.totalViews, 0);
 
+  // Build clear, non-breaking Portuguese diagnostics for missing permissions or unlinked Instagram
+  const missingPermissions = permissionsInfo.missing;
+  const igLinked = Boolean(cleanIgId || discoveredIgAccount || instagramUsername);
+  const warningParts: string[] = [];
+
+  const missingFbInsightPerms = missingPermissions.filter(
+    (p) => p === 'read_insights' || p === 'pages_read_engagement',
+  );
+  const missingIgPerms = missingPermissions.filter(
+    (p) => p === 'instagram_basic' || p === 'instagram_manage_insights',
+  );
+
+  if (cleanFbId && facebookViews === 0) {
+    const pageDisplay = facebookPageName ?? `Página ${cleanFbId}`;
+    const followersDisplay =
+      facebookFollowers > 0
+        ? ` (${facebookFollowers.toLocaleString('pt-BR')} seguidores)`
+        : '';
+
+    if (missingFbInsightPerms.length > 0) {
+      warningParts.push(
+        `Página ${pageDisplay} conectada${followersDisplay}, mas o token atual não tem ${missingFbInsightPerms.join(' / ')} para ler visualizações.`,
+      );
+    } else if (!permissionsInfo.checked) {
+      warningParts.push(
+        `Página ${pageDisplay} conectada${followersDisplay}, mas a Meta retornou 0 visualizações. Verifique se o token possui read_insights e pages_read_engagement.`,
+      );
+    }
+  }
+
+  if (cleanFbId && !igLinked) {
+    if (otherLinkedIgAccounts.length > 0) {
+      const sample = otherLinkedIgAccounts[0];
+      const igHandle = sample.username ?? sample.id;
+      const otherPage = sample.pageName ?? sample.pageId ?? 'outra Página';
+      warningParts.push(
+        `Instagram ainda não está vinculado à página atual (encontramos ${igHandle} vinculado a "${otherPage}").`,
+      );
+    } else if (missingIgPerms.length > 0) {
+      warningParts.push(
+        `Instagram não sincronizado: vincule sua conta Instagram Business à Página do Facebook e conceda ${missingIgPerms.join(' / ')}.`,
+      );
+    } else {
+      warningParts.push(
+        'Instagram ainda não está vinculado a esta Página do Facebook no Meta Business Suite.',
+      );
+    }
+  } else if (igLinked && instagramViews === 0 && missingIgPerms.length > 0) {
+    warningParts.push(
+      `Instagram conectado, mas o token não possui ${missingIgPerms.join(' / ')} para ler visualizações de Reels.`,
+    );
+  }
+
+  const warning = warningParts.length > 0 ? warningParts.join(' ') : undefined;
+
   return {
     instagramUsername,
     facebookPageName,
@@ -1052,5 +1489,9 @@ export async function fetchMetaSummary({
     dailyPoints,
     topVideos,
     syncedAt: new Date().toISOString(),
+    missingPermissions,
+    warning,
+    igLinked,
+    discoveredIgAccountId: discoveredIgAccount?.id,
   };
 }

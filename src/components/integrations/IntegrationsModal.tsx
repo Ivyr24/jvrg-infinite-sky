@@ -2,13 +2,16 @@
 
 import * as React from 'react';
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
+  ChevronDown,
   Code2,
   Copy,
   Eye,
   EyeOff,
   Globe2,
+  HelpCircle,
   Info,
   KeyRound,
   Link2,
@@ -88,6 +91,9 @@ interface MetaStatusResponse extends MetaConfigStatus {
   configured?: boolean;
   hasIgAccountId?: boolean;
   hasFbPageId?: boolean;
+  missingPermissions?: string[];
+  warning?: string;
+  igLinked?: boolean;
 }
 
 interface TestCountryOption {
@@ -118,9 +124,9 @@ function formatSyncTimestamp(iso?: string): string | null {
 function getSourceLabel(source: 'env' | 'runtime' | 'none'): string {
   switch (source) {
     case 'env':
-      return '.env.local';
+      return '.env / Secrets';
     case 'runtime':
-      return 'Memória do servidor';
+      return 'Salvo no servidor (KV)';
     default:
       return 'Não configurada';
   }
@@ -176,12 +182,16 @@ export function IntegrationsModal({
     configured: false,
     hasIgAccountId: false,
     hasFbPageId: false,
+    missingPermissions: [],
+    warning: undefined,
+    igLinked: false,
   });
   const [isSyncingMeta, setIsSyncingMeta] = React.useState(false);
   const [metaFeedback, setMetaFeedback] = React.useState<{
     synced: boolean;
     message: string;
   } | null>(null);
+  const [showMetaGuide, setShowMetaGuide] = React.useState(false);
 
   // Site pixel / traffic tab state
   const [copiedPixel, setCopiedPixel] = React.useState(false);
@@ -423,6 +433,9 @@ export function IntegrationsModal({
         configured?: boolean;
         hasIgAccountId?: boolean;
         hasFbPageId?: boolean;
+        missingPermissions?: string[];
+        warning?: string;
+        igLinked?: boolean;
       };
 
       const synced = Boolean(payload.synced);
@@ -439,6 +452,9 @@ export function IntegrationsModal({
           configured: payload.configured ?? synced,
           hasIgAccountId: payload.hasIgAccountId,
           hasFbPageId: payload.hasFbPageId,
+          missingPermissions: payload.missingPermissions ?? [],
+          warning: payload.warning,
+          igLinked: payload.igLinked,
         });
       }
 
@@ -483,6 +499,9 @@ export function IntegrationsModal({
         configured: Boolean(payload.configured),
         hasIgAccountId: Boolean(payload.hasIgAccountId),
         hasFbPageId: Boolean(payload.hasFbPageId),
+        missingPermissions: [],
+        warning: undefined,
+        igLinked: false,
       });
       setMetaFeedback({
         synced: false,
@@ -1022,7 +1041,8 @@ export function IntegrationsModal({
                 </div>
               </div>
 
-              {metaFeedbackMsg ? (
+              {metaFeedbackMsg &&
+              !(isMetaConnected && metaStatus.warning && metaFeedbackMsg === metaStatus.warning) ? (
                 <div
                   role="status"
                   className={cn(
@@ -1041,6 +1061,58 @@ export function IntegrationsModal({
                 </div>
               ) : null}
 
+              {/* Diagnostic Alert: Missing Permissions or Unlinked Instagram */}
+              {isMetaConnected &&
+              (Boolean(metaStatus.warning) ||
+                (metaStatus.missingPermissions &&
+                  metaStatus.missingPermissions.length > 0) ||
+                metaStatus.igLinked === false) ? (
+                <div
+                  role="alert"
+                  className="space-y-2 rounded-[14px] border border-[#D98218]/25 bg-[#FEF6E6]/85 px-3.5 py-3 text-[12px] leading-snug text-[#141519]"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B4690E]" />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-[#7C4706]">
+                          Diagnóstico da conexão Meta
+                        </span>
+                        {metaStatus.igLinked === false ? (
+                          <MinimalStatusPill tone="amber">
+                            IG não vinculado
+                          </MinimalStatusPill>
+                        ) : null}
+                      </div>
+                      <p className="text-[11.5px] leading-relaxed text-slate-700">
+                        {metaStatus.warning ??
+                          (metaStatus.missingPermissions &&
+                          metaStatus.missingPermissions.length > 0
+                            ? `O token atual está sem as permissões necessárias (${metaStatus.missingPermissions.join(', ')}) para ler visualizações.`
+                            : 'Instagram ainda não está vinculado à Página do Facebook selecionada.')}
+                      </p>
+                    </div>
+                  </div>
+
+                  {metaStatus.missingPermissions &&
+                  metaStatus.missingPermissions.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-1.5 pl-6">
+                      <span className="text-[10.5px] font-medium text-slate-500">
+                        Permissões ausentes:
+                      </span>
+                      {metaStatus.missingPermissions.map((perm) => (
+                        <code
+                          key={perm}
+                          className="rounded-md border border-[#D98218]/25 bg-white/90 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#9A5508]"
+                        >
+                          {perm}
+                        </code>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
               <form onSubmit={handleMetaSubmit} className="space-y-3">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
@@ -1052,7 +1124,7 @@ export function IntegrationsModal({
                     </Label>
                     <span className="inline-flex items-center gap-1 text-[10.5px] text-slate-400">
                       <ShieldCheck className="h-3 w-3 text-[#2052E8]" />
-                      Apenas memória do servidor
+                      Salvo no servidor / Cloudflare KV
                     </span>
                   </div>
                   <div className="relative">
@@ -1177,9 +1249,111 @@ export function IntegrationsModal({
                 </div>
               </form>
 
+              {/* Collapsible Permanent Token Guide */}
+              <div className="overflow-hidden rounded-[14px] border border-slate-900/[0.07] bg-slate-50/75">
+                <button
+                  type="button"
+                  onClick={() => setShowMetaGuide((prev) => !prev)}
+                  aria-expanded={showMetaGuide}
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-slate-100/70"
+                >
+                  <span className="inline-flex items-center gap-2 text-[12px] font-semibold text-[#141519]">
+                    <HelpCircle className="h-3.5 w-3.5 shrink-0 text-[#2052E8]" />
+                    <span>
+                      Como conectar Facebook + Instagram permanentemente (Token
+                      que nunca expira)
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className={cn(
+                      'h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150',
+                      showMetaGuide && 'rotate-180 text-[#2052E8]',
+                    )}
+                  />
+                </button>
+
+                {showMetaGuide ? (
+                  <div className="space-y-2.5 border-t border-slate-900/[0.06] bg-white/80 px-3.5 py-3 text-[11.5px] leading-relaxed text-slate-600">
+                    <ol className="list-decimal space-y-1.5 pl-4">
+                      <li>
+                        Abra o{' '}
+                        <strong className="font-semibold text-[#141519]">
+                          Meta Business Suite
+                        </strong>{' '}
+                        →{' '}
+                        <strong className="font-semibold text-[#141519]">
+                          Configurações do negócio
+                        </strong>{' '}
+                        →{' '}
+                        <strong className="font-semibold text-[#141519]">
+                          Usuários do sistema
+                        </strong>{' '}
+                        e selecione (ou crie) um Usuário do Sistema Administrador.
+                      </li>
+                      <li>
+                        Em{' '}
+                        <strong className="font-semibold text-[#141519]">
+                          Atribuir ativos
+                        </strong>
+                        , adicione sua{' '}
+                        <strong className="font-semibold text-[#141519]">
+                          Página do Facebook
+                        </strong>{' '}
+                        e a{' '}
+                        <strong className="font-semibold text-[#141519]">
+                          conta do Instagram Business
+                        </strong>{' '}
+                        (garanta que o Instagram esteja vinculado à Página).
+                      </li>
+                      <li>
+                        Clique em{' '}
+                        <strong className="font-semibold text-[#141519]">
+                          Gerar novo token
+                        </strong>
+                        , escolha seu App e selecione validade{' '}
+                        <strong className="font-semibold text-[#147A4B]">
+                          &quot;Nunca expira&quot;
+                        </strong>
+                        .
+                      </li>
+                      <li>
+                        Marque as 5 permissões obrigatórias:
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {[
+                            'pages_show_list',
+                            'pages_read_engagement',
+                            'read_insights',
+                            'instagram_basic',
+                            'instagram_manage_insights',
+                          ].map((scope) => (
+                            <code
+                              key={scope}
+                              className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700"
+                            >
+                              {scope}
+                            </code>
+                          ))}
+                        </div>
+                      </li>
+                      <li>
+                        Cole o token e o ID da Página acima e clique em{' '}
+                        <strong className="font-semibold text-[#141519]">
+                          Sincronizar Meta Agora
+                        </strong>
+                        . O token fica salvo permanentemente no{' '}
+                        <strong className="font-semibold text-[#141519]">
+                          Cloudflare KV
+                        </strong>{' '}
+                        e o Instagram vinculado é descoberto automaticamente.
+                      </li>
+                    </ol>
+                  </div>
+                ) : null}
+              </div>
+
               <div className="rounded-[14px] border border-slate-900/[0.06] bg-slate-50/70 px-3.5 py-2.5">
                 <p className="text-[11px] font-medium text-slate-600">
-                  Permissões recomendadas na Meta Graph API (v21.0) ou via{' '}
+                  Permissões recomendadas na Meta Graph API (v21.0+) ou via{' '}
                   <code className="rounded bg-white px-1 py-0.5 font-mono text-[10.5px] text-slate-800">
                     .env.local
                   </code>

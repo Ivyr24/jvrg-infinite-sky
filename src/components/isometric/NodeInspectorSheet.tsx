@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
   ChevronDown,
@@ -419,7 +418,7 @@ export function NodeInspectorSheet({
   return (
     <aside
       className={cn(
-        'flex h-full max-h-full w-full flex-col overflow-hidden rounded-[22px] border border-white/75 bg-white/85 text-[#141519] shadow-[0_20px_54px_rgba(14,32,96,0.12)] backdrop-blur-xl',
+        'flex h-full max-h-full min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-[22px] border border-white/75 bg-white/85 text-[#141519] shadow-[0_20px_54px_rgba(14,32,96,0.12)] backdrop-blur-xl',
         className,
       )}
       aria-label={`Detalhes de ${stageMeta.assetName} (${brand.name})`}
@@ -428,25 +427,17 @@ export function NodeInspectorSheet({
       <header className="shrink-0 border-b border-slate-900/[0.06] px-4 py-3.5 [@media(max-height:780px)]:px-3.5 [@media(max-height:780px)]:py-3">
         <div className="flex items-center justify-between gap-2">
           <MinimalStatusPill tone="blue">FASE {phase.number}</MinimalStatusPill>
-          <div className="flex items-center gap-1.5">
-            <MinimalStatusPill
-              tone={dataMode === 'live' ? 'amber' : 'slate'}
-              dot
+          {onClose ? (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar painel da fase"
+              title="Fechar painel para visão ampla"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-slate-900/[0.08] bg-white/80 text-slate-500 transition-colors hover:bg-slate-900/[0.06] hover:text-[#141519] cursor-pointer"
             >
-              {dataMode === 'live' ? 'Real' : 'Preview'}
-            </MinimalStatusPill>
-            {onClose ? (
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Fechar painel da fase"
-                title="Fechar painel para visão ampla"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-slate-900/[0.08] bg-white/80 text-slate-500 transition-colors hover:bg-slate-900/[0.06] hover:text-[#141519] cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-          </div>
+              <X className="h-3.5 w-3.5" />
+            </button>
+          ) : null}
         </div>
 
         {/* Nome do Ativo */}
@@ -475,13 +466,13 @@ export function NodeInspectorSheet({
                 href={link.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="group inline-flex max-w-full items-center gap-1.5 rounded-full border border-slate-900/[0.08] bg-white/85 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-all hover:border-[#2052E8]/35 hover:bg-white hover:text-[#1437A6]"
+                className="group inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-slate-900/[0.08] bg-white/85 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-all hover:border-[#2052E8]/35 hover:bg-white hover:text-[#1437A6]"
               >
                 {renderUrlIcon(link.id)}
                 <span className="shrink-0 font-semibold text-slate-900">
                   {link.label}
                 </span>
-                <span className="truncate text-slate-500 group-hover:text-[#2052E8]">
+                <span className="min-w-0 truncate text-slate-500 group-hover:text-[#2052E8]">
                   {link.displayUrl}
                 </span>
                 <ExternalLink className="h-3 w-3 shrink-0 text-slate-400 transition-colors group-hover:text-[#2052E8]" />
@@ -491,8 +482,11 @@ export function NodeInspectorSheet({
         )}
       </header>
 
-      {/* Scrollable Clean Body */}
-      <div className="flex-1 min-h-0 space-y-3 overflow-y-auto px-4 py-3.5 [@media(max-height:780px)]:space-y-2.5 [@media(max-height:780px)]:px-3.5 [@media(max-height:780px)]:py-3 [scrollbar-width:thin]">
+      {/* Scrollable Clean Body (stable scrollbar gutter prevents width/layout jitter on click) */}
+      <div
+        className="flex-1 min-h-0 min-w-0 space-y-3 overflow-x-hidden overflow-y-auto px-4 py-3.5 [@media(max-height:780px)]:space-y-2.5 [@media(max-height:780px)]:px-3.5 [@media(max-height:780px)]:py-3 [scrollbar-width:thin]"
+        style={{ scrollbarGutter: 'stable' }}
+      >
         {/* 1. Compact 3-Column Stat Strip + On-Demand Inline Editor */}
         <section className="rounded-[16px] border border-slate-900/[0.06] bg-white/62 px-3.5 py-3 backdrop-blur-sm">
           <div className="mb-2.5 flex items-center justify-between gap-2">
@@ -525,18 +519,9 @@ export function NodeInspectorSheet({
 
           <MinimalStatStrip items={statItems} columns={3} />
 
-          <AnimatePresence initial={false}>
-            {editingMetrics && (
-              <motion.form
-                key="metrics-editor"
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.18 }}
-                onSubmit={handleSaveMetrics}
-                className="overflow-hidden"
-              >
-                <div className="mt-3 space-y-2.5 border-t border-slate-900/[0.06] pt-3">
+          {editingMetrics && (
+            <form onSubmit={handleSaveMetrics} className="overflow-hidden">
+              <div className="mt-3 space-y-2.5 border-t border-slate-900/[0.06] pt-3">
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
                       <Label htmlFor="stat-views">Views</Label>
@@ -638,9 +623,8 @@ export function NodeInspectorSheet({
                     </Button>
                   </div>
                 </div>
-              </motion.form>
-            )}
-          </AnimatePresence>
+            </form>
+          )}
         </section>
 
         {/* 2. Compact Collapsible Gallery (only on phases with real photos/refs) */}
@@ -797,55 +781,48 @@ export function NodeInspectorSheet({
             </div>
           )}
 
-          <AnimatePresence initial={false}>
-            {addingStep && (
-              <motion.form
-                key="add-branch-form"
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.18 }}
-                onSubmit={handleCreateBranch}
-                className="overflow-hidden bg-white/75"
-              >
-                <div className="space-y-2 p-3.5">
-                  <Input
-                    id="new-step-label"
-                    placeholder="Nome da nova etapa..."
-                    value={stepLabel}
-                    onChange={(e) => setStepLabel(e.target.value)}
-                    autoFocus
-                    className="h-8 bg-white text-[12px]"
-                  />
-                  <Input
-                    id="new-step-desc"
-                    placeholder="Nota rápida (opcional)"
-                    value={stepDescription}
-                    onChange={(e) => setStepDescription(e.target.value)}
-                    className="h-8 bg-white text-[12px]"
-                  />
-                  <div className="flex items-center justify-end gap-1.5">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setAddingStep(false)}
-                    >
-                      Cancelar
-                    </Button>
-                    <Button
-                      type="submit"
-                      variant="default"
-                      size="sm"
-                      disabled={!stepLabel.trim()}
-                    >
-                      Adicionar
-                    </Button>
-                  </div>
+          {addingStep && (
+            <form
+              onSubmit={handleCreateBranch}
+              className="overflow-hidden bg-white/75"
+            >
+              <div className="space-y-2 p-3.5">
+                <Input
+                  id="new-step-label"
+                  placeholder="Nome da nova etapa..."
+                  value={stepLabel}
+                  onChange={(e) => setStepLabel(e.target.value)}
+                  autoFocus
+                  className="h-8 bg-white text-[12px]"
+                />
+                <Input
+                  id="new-step-desc"
+                  placeholder="Nota rápida (opcional)"
+                  value={stepDescription}
+                  onChange={(e) => setStepDescription(e.target.value)}
+                  className="h-8 bg-white text-[12px]"
+                />
+                <div className="flex items-center justify-end gap-1.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setAddingStep(false)}
+                  >
+                    Cancelar
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="default"
+                    size="sm"
+                    disabled={!stepLabel.trim()}
+                  >
+                    Adicionar
+                  </Button>
                 </div>
-              </motion.form>
-            )}
-          </AnimatePresence>
+              </div>
+            </form>
+          )}
         </MinimalSectionGroup>
       </div>
 
