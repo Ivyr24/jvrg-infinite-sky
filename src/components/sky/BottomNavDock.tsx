@@ -1,7 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { motion, MotionConfig } from 'framer-motion';
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
+import { ChevronUp } from 'lucide-react';
 import type { SkyBackdropVariant } from '@/lib/art-system';
 import type {
   BrandProject,
@@ -209,6 +210,19 @@ export function BottomNavDock({
   onOpenWhopModal,
   onOpenCreateBrand,
 }: BottomNavDockProps): React.JSX.Element {
+  const [contextStripOpen, setContextStripOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!contextStripOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setContextStripOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [contextStripOpen]);
+
   const handleOpenIntegrations = onOpenIntegrations ?? onOpenWhopModal;
   const activeSkyVariant: SkyBackdropVariant = skyVariant ?? 'light-a';
   const skyMeta = SKY_VARIANT_META[activeSkyVariant];
@@ -256,174 +270,215 @@ export function BottomNavDock({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="pointer-events-none fixed bottom-4 left-1/2 z-50 flex max-w-[94vw] -translate-x-1/2 flex-col items-center gap-1.5">
-        {/* Row 1 — Slim Floating Mini Context Strip */}
-        <div className="pointer-events-auto flex max-w-full items-center justify-center gap-1.5">
-          {/* Left Floating Pill: Preview / Real Data Mode Toggle */}
-          <button
-            type="button"
-            onClick={onToggleDataMode}
-            aria-pressed={isLiveMode}
-            title={dataModeTooltip}
-            className={cn(
-              frostedGlassPillClass,
-              'group inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium tracking-[-0.015em] text-slate-900 transition-all duration-150 hover:bg-white/70 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2048ff]/35',
-            )}
-          >
-            <DuotoneIcon
-              name={isLiveMode ? (isWhopConnected ? 'secure' : 'fluid') : 'fast'}
-              tone={isLiveMode ? (isWhopConnected ? 'green' : 'blue') : 'orange'}
-              size={13}
-              className="shrink-0 transition-transform duration-150 group-hover:scale-105"
-            />
-            <span className="whitespace-nowrap tabular-nums">{dataModeLabel}</span>
-          </button>
-
-          {/* Center Floating Pill: Active Brand + Goal Readout + Integrations Status */}
-          <button
-            type="button"
-            onClick={handleOpenIntegrations}
-            title={whopTooltip}
-            className={cn(
-              frostedGlassPillClass,
-              'group inline-flex h-7 min-w-0 max-w-[60vw] cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] tracking-[-0.015em] transition-all duration-150 hover:bg-white/70 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2048ff]/35 sm:max-w-none',
-            )}
-          >
-            {/* Mini Brand Medallion */}
-            <span
-              className="relative flex h-4 w-4 shrink-0 items-center justify-center overflow-hidden rounded-full ring-1 ring-black/15"
-              style={{
-                backgroundColor: activeBrand.logoImage
-                  ? '#1e1915'
-                  : accentToken.hex,
-              }}
+      <div className="pointer-events-none fixed bottom-4 left-1/2 z-50 flex max-w-[94vw] -translate-x-1/2 flex-col items-center gap-2">
+        {/* Row 1 — Collapsible Floating Mini Context Strip (Hidden by Default) */}
+        <AnimatePresence initial={false}>
+          {contextStripOpen ? (
+            <motion.div
+              key="dock-context-strip"
+              initial={{ opacity: 0, y: 8, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.96 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5"
             >
-              {activeBrand.logoImage ? (
-                <img
-                  src={activeBrand.logoImage}
-                  alt={activeBrand.name}
-                  className="h-full w-full scale-[1.15] object-cover"
-                />
-              ) : (
-                <span className="text-[7.5px] font-semibold tracking-tight text-white">
-                  {getBrandMonogram(activeBrand.name)}
-                </span>
-              )}
-            </span>
-
-            {/* Brand Name + Goal Readout */}
-            <span className="flex min-w-0 items-baseline gap-1.5">
-              <span className="truncate font-semibold tracking-[-0.02em] text-slate-900">
-                {activeBrand.name}
-              </span>
-              <span className="hidden shrink-0 font-medium text-slate-700 tabular-nums min-[420px]:inline">
-                {goalReadout}
-              </span>
-            </span>
-
-            {/* Crisp Whop Sync Indicator */}
-            <span className="hidden shrink-0 items-center gap-1.5 border-l border-slate-900/15 pl-1.5 sm:inline-flex">
-              <WhopLogo variant="badge" size={14} className="shrink-0" />
-              <span
-                className={cn(
-                  'whitespace-nowrap text-[11px] font-medium',
-                  isWhopConnected ? 'text-emerald-800' : 'text-slate-800',
-                )}
-              >
-                {whopLabel}
-              </span>
-            </span>
-
-            {/* Compact mobile Whop status indicator */}
-            <span className="inline-flex shrink-0 items-center sm:hidden">
-              <WhopLogo variant="badge" size={14} className="shrink-0" />
-            </span>
-          </button>
-
-          {/* Compact Sky Backdrop Cycle Pill (Vídeo -> Claro A -> Claro B) */}
-          {onSkyVariantChange ? (
-            <button
-              type="button"
-              onClick={handleCycleSky}
-              aria-label={`Alternar fundo do céu (atual: ${skyMeta.label}, próximo: ${skyMeta.nextLabel})`}
-              title={`Céu: ${skyMeta.label} · clique para mudar para ${skyMeta.nextLabel}`}
-              className={cn(
-                frostedGlassPillClass,
-                'group inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium tracking-[-0.015em] text-slate-900 transition-all duration-150 hover:bg-white/75 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2048ff]/35',
-              )}
-            >
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'h-2 w-2 shrink-0 rounded-full ring-1 ring-slate-900/15 transition-transform duration-150 group-hover:scale-110',
-                  skyMeta.dotClass,
-                )}
-              />
-              <span className="hidden whitespace-nowrap min-[480px]:inline">
-                {skyMeta.label}
-              </span>
-            </button>
-          ) : null}
-
-          {/* Right Circular Action Button: + New Brand */}
-          <button
-            type="button"
-            onClick={onOpenCreateBrand}
-            aria-label="New Brand"
-            title="New Brand"
-            className={cn(
-              frostedGlassPillClass,
-              'flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-900 transition-all duration-150 hover:scale-[1.04] hover:bg-white/70 active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2048ff]/35',
-            )}
-          >
-            <PlusActionIcon />
-          </button>
-        </div>
-
-        {/* Row 2 — Compact Translucent Navigation Tab Bar (Graph | Phases | Dashboard) */}
-        <nav
-          aria-label="Primary navigation"
-          className={cn(
-            frostedGlassPillClass,
-            'pointer-events-auto flex items-center gap-0.5 rounded-full p-1',
-          )}
-        >
-          {NAV_TABS.map((tab) => {
-            const isActive = activeView === tab.id;
-            return (
+              {/* Left Floating Pill: Preview / Real Data Mode Toggle */}
               <button
-                key={tab.id}
                 type="button"
-                onClick={() => onViewChange(tab.id)}
-                aria-current={isActive ? 'page' : undefined}
+                onClick={onToggleDataMode}
+                aria-pressed={isLiveMode}
+                title={dataModeTooltip}
                 className={cn(
-                  'relative inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12.5px] font-medium tracking-[-0.015em] transition-colors duration-150 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2048ff]/40',
-                  isActive
-                    ? 'text-white'
-                    : 'text-slate-900 hover:bg-white/40',
+                  frostedGlassPillClass,
+                  'group inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium tracking-[-0.015em] text-slate-900 transition-all duration-150 hover:bg-white/75 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2048ff]/35',
                 )}
               >
-                {isActive ? (
-                  <motion.span
-                    layoutId="jvrg-bottom-tab-pill"
-                    transition={{
-                      type: 'spring',
-                      stiffness: 460,
-                      damping: 36,
-                      mass: 0.85,
-                    }}
-                    className="pointer-events-none absolute inset-0 rounded-full bg-[#141519] bg-gradient-to-b from-[#26272c] via-[#141519] to-[#0f1013] shadow-[0_3px_12px_rgba(0,0,0,0.3),0_1px_2px_rgba(0,0,0,0.2),inset_0_1px_0.5px_rgba(255,255,255,0.2)]"
-                  />
-                ) : null}
+                <DuotoneIcon
+                  name={isLiveMode ? (isWhopConnected ? 'secure' : 'fluid') : 'fast'}
+                  tone={isLiveMode ? (isWhopConnected ? 'green' : 'blue') : 'orange'}
+                  size={13}
+                  className="shrink-0 transition-transform duration-150 group-hover:scale-105"
+                />
+                <span className="whitespace-nowrap tabular-nums">{dataModeLabel}</span>
+              </button>
 
-                <span className="relative z-10 inline-flex items-center gap-1.5">
-                  {tab.renderIcon()}
-                  <span className="whitespace-nowrap">{tab.label}</span>
+              {/* Center Floating Pill: Active Brand + Goal Readout + Integrations Status */}
+              <button
+                type="button"
+                onClick={handleOpenIntegrations}
+                title={whopTooltip}
+                className={cn(
+                  frostedGlassPillClass,
+                  'group inline-flex h-7 min-w-0 max-w-[60vw] cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] tracking-[-0.015em] transition-all duration-150 hover:bg-white/75 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2048ff]/35 sm:max-w-none',
+                )}
+              >
+                {/* Mini Brand Medallion */}
+                <span
+                  className="relative flex h-4 w-4 shrink-0 items-center justify-center overflow-hidden rounded-full ring-1 ring-black/15"
+                  style={{
+                    backgroundColor: activeBrand.logoImage
+                      ? '#1e1915'
+                      : accentToken.hex,
+                  }}
+                >
+                  {activeBrand.logoImage ? (
+                    <img
+                      src={activeBrand.logoImage}
+                      alt={activeBrand.name}
+                      className="h-full w-full scale-[1.15] object-cover"
+                    />
+                  ) : (
+                    <span className="text-[7.5px] font-semibold tracking-tight text-white">
+                      {getBrandMonogram(activeBrand.name)}
+                    </span>
+                  )}
+                </span>
+
+                {/* Brand Name + Goal Readout */}
+                <span className="flex min-w-0 items-baseline gap-1.5">
+                  <span className="truncate font-semibold tracking-[-0.02em] text-slate-900">
+                    {activeBrand.name}
+                  </span>
+                  <span className="hidden shrink-0 font-medium text-slate-700 tabular-nums min-[420px]:inline">
+                    {goalReadout}
+                  </span>
+                </span>
+
+                {/* Crisp Whop Sync Indicator */}
+                <span className="hidden shrink-0 items-center gap-1.5 border-l border-slate-900/15 pl-1.5 sm:inline-flex">
+                  <WhopLogo variant="badge" size={14} className="shrink-0" />
+                  <span
+                    className={cn(
+                      'whitespace-nowrap text-[11px] font-medium',
+                      isWhopConnected ? 'text-emerald-800' : 'text-slate-800',
+                    )}
+                  >
+                    {whopLabel}
+                  </span>
+                </span>
+
+                {/* Compact mobile Whop status indicator */}
+                <span className="inline-flex shrink-0 items-center sm:hidden">
+                  <WhopLogo variant="badge" size={14} className="shrink-0" />
                 </span>
               </button>
-            );
-          })}
-        </nav>
+
+              {/* Compact Sky Backdrop Cycle Pill (Claro A -> Claro B) */}
+              {onSkyVariantChange ? (
+                <button
+                  type="button"
+                  onClick={handleCycleSky}
+                  aria-label={`Alternar fundo do céu (atual: ${skyMeta.label}, próximo: ${skyMeta.nextLabel})`}
+                  title={`Céu: ${skyMeta.label} · clique para mudar para ${skyMeta.nextLabel}`}
+                  className={cn(
+                    frostedGlassPillClass,
+                    'group inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium tracking-[-0.015em] text-slate-900 transition-all duration-150 hover:bg-white/75 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2048ff]/35',
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'h-2 w-2 shrink-0 rounded-full ring-1 ring-slate-900/15 transition-transform duration-150 group-hover:scale-110',
+                      skyMeta.dotClass,
+                    )}
+                  />
+                  <span className="hidden whitespace-nowrap min-[480px]:inline">
+                    {skyMeta.label}
+                  </span>
+                </button>
+              ) : null}
+
+              {/* Right Circular Action Button: + New Brand */}
+              <button
+                type="button"
+                onClick={onOpenCreateBrand}
+                aria-label="New Brand"
+                title="New Brand"
+                className={cn(
+                  frostedGlassPillClass,
+                  'flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-900 transition-all duration-150 hover:scale-[1.04] hover:bg-white/75 active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2048ff]/35',
+                )}
+              >
+                <PlusActionIcon />
+              </button>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+
+        {/* Row 2 — Essential Navigation Capsule + Compact Circular Expand Arrow */}
+        <div className="pointer-events-auto flex items-center gap-2">
+          <nav
+            aria-label="Primary navigation"
+            className={cn(
+              frostedGlassPillClass,
+              'flex items-center gap-0.5 rounded-full p-1',
+            )}
+          >
+            {NAV_TABS.map((tab) => {
+              const isActive = activeView === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => onViewChange(tab.id)}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={cn(
+                    'relative inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12.5px] font-medium tracking-[-0.015em] transition-colors duration-150 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2048ff]/40',
+                    isActive
+                      ? 'text-white'
+                      : 'text-slate-900 hover:bg-white/40',
+                  )}
+                >
+                  {isActive ? (
+                    <motion.span
+                      layoutId="jvrg-bottom-tab-pill"
+                      transition={{
+                        type: 'spring',
+                        stiffness: 460,
+                        damping: 36,
+                        mass: 0.85,
+                      }}
+                      className="pointer-events-none absolute inset-0 rounded-full bg-[#141519] bg-gradient-to-b from-[#26272c] via-[#141519] to-[#0f1013] shadow-[0_3px_12px_rgba(0,0,0,0.3),0_1px_2px_rgba(0,0,0,0.2),inset_0_1px_0.5px_rgba(255,255,255,0.2)]"
+                    />
+                  ) : null}
+
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    {tab.renderIcon()}
+                    <span className="whitespace-nowrap">{tab.label}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Compact Circular Arrow Button to Toggle Secondary Controls Strip */}
+          <button
+            type="button"
+            onClick={() => setContextStripOpen((prev) => !prev)}
+            aria-expanded={contextStripOpen}
+            aria-label={
+              contextStripOpen
+                ? 'Ocultar controles rápidos'
+                : 'Mostrar controles rápidos (Modo, Marca, Céu, Nova Marca)'
+            }
+            title={
+              contextStripOpen ? 'Ocultar controles' : 'Mais opções'
+            }
+            className={cn(
+              frostedGlassPillClass,
+              'flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-800 transition-all duration-150 hover:bg-white/75 hover:text-[#141519] active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2048ff]/35',
+              contextStripOpen && 'bg-white/80 text-[#141519]',
+            )}
+          >
+            <ChevronUp
+              aria-hidden="true"
+              className={cn(
+                'h-4 w-4 transition-transform duration-200',
+                contextStripOpen && 'rotate-180',
+              )}
+            />
+          </button>
+        </div>
       </div>
     </MotionConfig>
   );

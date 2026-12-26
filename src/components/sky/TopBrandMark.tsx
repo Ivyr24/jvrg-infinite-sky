@@ -38,49 +38,36 @@ export function TopBrandMark({
   const isInteractive = typeof onSelectBrandHome === 'function';
 
   const pillClasses = cn(
-    'pointer-events-auto inline-flex items-center gap-2 rounded-full border border-white/60 bg-white/55 px-3 py-1 shadow-[0_10px_28px_rgba(12,28,84,0.16),inset_0_1px_0_rgba(255,255,255,0.65)] backdrop-blur-xl transition-all duration-150',
+    'pointer-events-auto inline-flex items-center gap-2 rounded-full border border-white/60 bg-white/55 py-1 pl-1.5 pr-3 shadow-[0_10px_28px_rgba(12,28,84,0.16),inset_0_1px_0_rgba(255,255,255,0.65)] backdrop-blur-xl transition-all duration-150',
     isInteractive &&
-      'cursor-pointer hover:bg-white/70 hover:shadow-[0_12px_30px_rgba(12,28,84,0.2),inset_0_1px_0_rgba(255,255,255,0.75)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2048ff]/35',
+      'cursor-pointer hover:bg-white/75 hover:shadow-[0_12px_30px_rgba(12,28,84,0.2),inset_0_1px_0_rgba(255,255,255,0.75)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2048ff]/35',
   );
 
   const innerContent = (
-    <>
-      <span className="shrink-0 text-[12.5px] font-semibold tracking-[-0.02em] text-slate-900">
-        JVRG
-      </span>
-
+    <span className="flex min-w-0 items-center gap-2">
       <span
-        aria-hidden="true"
-        className="h-3 w-px shrink-0 bg-slate-900/15"
-      />
-
-      <span className="flex min-w-0 items-center gap-1.5">
-        <span
-          className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center overflow-hidden rounded-full ring-1 ring-black/15"
-          style={{
-            backgroundColor: activeBrand.logoImage
-              ? '#1e1915'
-              : accentToken.hex,
-          }}
-        >
-          {activeBrand.logoImage ? (
-            <img
-              src={activeBrand.logoImage}
-              alt={activeBrand.name}
-              className="h-full w-full scale-[1.15] object-cover"
-            />
-          ) : (
-            <span className="text-[8px] font-semibold tracking-tight text-white">
-              {getBrandMonogram(activeBrand.name)}
-            </span>
-          )}
-        </span>
-
-        <span className="max-w-[140px] truncate text-[12px] font-semibold tracking-[-0.02em] text-slate-900 sm:max-w-[180px]">
-          {activeBrand.name}
-        </span>
+        className="relative flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full ring-1 ring-black/15"
+        style={{
+          backgroundColor: activeBrand.logoImage ? '#1e1915' : accentToken.hex,
+        }}
+      >
+        {activeBrand.logoImage ? (
+          <img
+            src={activeBrand.logoImage}
+            alt={activeBrand.name}
+            className="h-full w-full scale-[1.15] object-cover"
+          />
+        ) : (
+          <span className="text-[8.5px] font-semibold tracking-tight text-white">
+            {getBrandMonogram(activeBrand.name)}
+          </span>
+        )}
       </span>
-    </>
+
+      <span className="max-w-[150px] truncate text-[12.5px] font-semibold tracking-[-0.02em] text-slate-900 sm:max-w-[190px]">
+        {activeBrand.name}
+      </span>
+    </span>
   );
 
   return (
@@ -92,16 +79,16 @@ export function TopBrandMark({
         <button
           type="button"
           onClick={onSelectBrandHome}
-          aria-label={`JVRG — ${activeBrand.name} (${viewLabel})`}
-          title={`JVRG · ${activeBrand.name} — ${viewLabel}`}
+          aria-label={`${activeBrand.name} (${viewLabel})`}
+          title={`${activeBrand.name} — ${viewLabel}`}
           className={pillClasses}
         >
           {innerContent}
         </button>
       ) : (
         <div
-          aria-label={`JVRG — ${activeBrand.name} (${viewLabel})`}
-          title={`JVRG · ${activeBrand.name} — ${viewLabel}`}
+          aria-label={`${activeBrand.name} (${viewLabel})`}
+          title={`${activeBrand.name} — ${viewLabel}`}
           className={pillClasses}
         >
           {innerContent}

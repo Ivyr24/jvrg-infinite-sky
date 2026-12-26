@@ -56,6 +56,8 @@ export function WorkspaceShell() {
   } = useWorkspace();
 
   const [activeView, setActiveView] = React.useState<ViewMode>('graph');
+  const [graphControlsOpen, setGraphControlsOpen] = React.useState(false);
+  const [hasActiveGraphFilter, setHasActiveGraphFilter] = React.useState(false);
   const [skyOverride, setSkyOverride] =
     React.useState<SkyBackdropVariant | null>(null);
   const [focusedPhaseOrBranchId, setFocusedPhaseOrBranchId] = React.useState<
@@ -151,11 +153,26 @@ export function WorkspaceShell() {
     if (nextView === 'isometric') {
       setFocusedPhaseOrBranchId(undefined);
     }
+    if (nextView !== 'graph') {
+      setGraphControlsOpen(false);
+    }
     setActiveView(nextView);
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
   }, []);
+
+  const handleToggleGraphControls = React.useCallback(() => {
+    if (activeView !== 'graph') {
+      setActiveView('graph');
+      setGraphControlsOpen(true);
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      }
+      return;
+    }
+    setGraphControlsOpen((prev) => !prev);
+  }, [activeView]);
 
   const handleOpenBrandProject = React.useCallback(
     (brandId: string, branchId?: string) => {
@@ -246,8 +263,13 @@ export function WorkspaceShell() {
           onSelectBrandHome={() => handleViewChange('graph')}
         />
 
-        {/* Discreet Floating Top-Right Session Controls */}
-        <SessionControls />
+        {/* Discreet Floating Top-Right Unified Menu & Graph Controls */}
+        <SessionControls
+          activeView={activeView}
+          graphControlsOpen={graphControlsOpen}
+          hasActiveGraphFilter={hasActiveGraphFilter}
+          onToggleGraphControls={handleToggleGraphControls}
+        />
 
         {/* Smooth 3-View Full-Viewport Stage Switcher */}
         <AnimatePresence mode="wait" initial={false}>
@@ -264,6 +286,9 @@ export function WorkspaceShell() {
                 brands={workspace.brands}
                 activeBrandId={activeBrand.id}
                 dataMode={workspace.dataMode}
+                controlsOpen={graphControlsOpen}
+                onControlsOpenChange={setGraphControlsOpen}
+                onActiveFilterChange={setHasActiveGraphFilter}
                 onSelectBrand={(brandId) => {
                   void selectBrand(brandId);
                 }}

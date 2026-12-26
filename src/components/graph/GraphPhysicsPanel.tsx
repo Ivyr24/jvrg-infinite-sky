@@ -18,6 +18,7 @@ import { DuotonePillBadge } from '@/components/icons/DuotonePillBadge';
 export interface GraphPhysicsPanelProps {
   open: boolean;
   onToggleOpen: () => void;
+  hideTrigger?: boolean;
   physics: GraphPhysicsConfig;
   onChangePhysics: (patch: Partial<GraphPhysicsConfig>) => void;
   onResetPhysics: () => void;
@@ -150,6 +151,7 @@ function ToggleRow({ id, label, checked, onToggle }: ToggleRowProps) {
 export function GraphPhysicsPanel({
   open,
   onToggleOpen,
+  hideTrigger = false,
   physics,
   onChangePhysics,
   onResetPhysics,
@@ -186,25 +188,27 @@ export function GraphPhysicsPanel({
 
   return (
     <div className={cn('relative flex flex-col items-end', className)}>
-      {/* Top-Right Floating Toggle Pill (airy translucent frosted glass) */}
-      <button
-        type="button"
-        onClick={onToggleOpen}
-        aria-expanded={open}
-        aria-controls="obsidian-graph-controls-drawer"
-        className={cn(
-          'inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 font-sans text-[12.5px] font-medium tracking-[-0.01em] transition-all duration-150 cursor-pointer backdrop-blur-xl',
-          open
-            ? 'border-[#141519] bg-[#141519] text-white shadow-[0_12px_30px_rgba(14,24,60,0.26)]'
-            : 'border-white/60 bg-white/55 text-[#141519] shadow-[0_10px_28px_rgba(12,28,84,0.14),inset_0_1px_0_rgba(255,255,255,0.65)] hover:bg-white/75',
-        )}
-      >
-        <DuotoneIcon name="sliders" tone={open ? 'purple' : 'blue'} size={15} />
-        <span>Graph Controls</span>
-        {hasActiveFilter && !open ? (
-          <span className="flex h-2 w-2 rounded-full bg-[#9A8BF2]" />
-        ) : null}
-      </button>
+      {/* Top-Right Floating Toggle Pill (omitted when launched from unified top-right menu) */}
+      {!hideTrigger ? (
+        <button
+          type="button"
+          onClick={onToggleOpen}
+          aria-expanded={open}
+          aria-controls="obsidian-graph-controls-drawer"
+          className={cn(
+            'inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 font-sans text-[12.5px] font-medium tracking-[-0.01em] transition-all duration-150 cursor-pointer backdrop-blur-xl',
+            open
+              ? 'border-[#141519] bg-[#141519] text-white shadow-[0_12px_30px_rgba(14,24,60,0.26)]'
+              : 'border-white/60 bg-white/55 text-[#141519] shadow-[0_10px_28px_rgba(12,28,84,0.14),inset_0_1px_0_rgba(255,255,255,0.65)] hover:bg-white/75',
+          )}
+        >
+          <DuotoneIcon name="sliders" tone={open ? 'purple' : 'blue'} size={15} />
+          <span>Graph Controls</span>
+          {hasActiveFilter && !open ? (
+            <span className="flex h-2 w-2 rounded-full bg-[#9A8BF2]" />
+          ) : null}
+        </button>
+      ) : null}
 
       {/* Collapsible Minimalist Obsidian Drawer */}
       <AnimatePresence>

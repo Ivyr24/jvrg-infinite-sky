@@ -26,6 +26,9 @@ export interface SkyGraphViewProps {
   brands: BrandProject[];
   activeBrandId: string;
   dataMode: DataMode;
+  controlsOpen?: boolean;
+  onControlsOpenChange?: (open: boolean) => void;
+  onActiveFilterChange?: (hasFilter: boolean) => void;
   onSelectBrand: (brandId: string) => void;
   onOpenBrandProject: (brandId: string, branchOrPhaseId?: string) => void;
   onOpenDashboard?: () => void;
@@ -62,6 +65,9 @@ export function SkyGraphView({
   brands,
   activeBrandId,
   dataMode,
+  controlsOpen: controlledControlsOpen,
+  onControlsOpenChange,
+  onActiveFilterChange,
   onSelectBrand,
   onOpenBrandProject,
   onOpenDashboard,
@@ -72,7 +78,22 @@ export function SkyGraphView({
   const [physics, setPhysics] = React.useState<GraphPhysicsConfig>(() => ({
     ...DEFAULT_GRAPH_PHYSICS,
   }));
-  const [controlsOpen, setControlsOpen] = React.useState(false);
+  const [internalControlsOpen, setInternalControlsOpen] = React.useState(false);
+  const isControlsControlled = typeof controlledControlsOpen === 'boolean';
+  const controlsOpen = isControlsControlled
+    ? controlledControlsOpen
+    : internalControlsOpen;
+  const setControlsOpen = React.useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      const resolved = typeof next === 'function' ? next(controlsOpen) : next;
+      if (isControlsControlled) {
+        onControlsOpenChange?.(resolved);
+      } else {
+        setInternalControlsOpen(resolved);
+      }
+    },
+    [controlsOpen, isControlsControlled, onControlsOpenChange],
+  );
   const [cardOpen, setCardOpen] = React.useState(true);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [visibleGroups, setVisibleGroups] =
@@ -161,6 +182,18 @@ export function SkyGraphView({
     setVisibleGroups({ ...ALL_GROUPS_VISIBLE });
   }, []);
 
+  const hasActiveFilter = React.useMemo(() => {
+    if (searchQuery.trim().length > 0) return true;
+    return Object.entries(groupCounts).some(
+      ([group, count]) =>
+        (count ?? 0) > 0 && visibleGroups[group as ObsidianNodeGroup] === false,
+    );
+  }, [groupCounts, searchQuery, visibleGroups]);
+
+  React.useEffect(() => {
+    onActiveFilterChange?.(hasActiveFilter);
+  }, [hasActiveFilter, onActiveFilterChange]);
+
   const handleZoomChange = React.useCallback((zoom: number) => {
     setZoomPercent(Math.round(zoom * 100));
   }, []);
@@ -184,10 +217,17 @@ export function SkyGraphView({
       />
 
       {/* Top-Right Collapsible Obsidian Graph Controls */}
-      <div className="pointer-events-none fixed right-5 top-4 z-40">
+      <div
+        className={
+          isControlsControlled
+            ? 'pointer-events-none fixed right-5 top-[54px] z-40'
+            : 'pointer-events-none fixed right-5 top-4 z-40'
+        }
+      >
         <div className="pointer-events-auto">
           <GraphPhysicsPanel
             open={controlsOpen}
+            hideTrigger={isControlsControlled}
             onToggleOpen={() => setControlsOpen((prev) => !prev)}
             physics={physics}
             onChangePhysics={handleChangePhysics}

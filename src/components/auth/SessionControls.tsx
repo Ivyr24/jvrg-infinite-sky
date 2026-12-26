@@ -3,25 +3,36 @@
 import * as React from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import {
-  ChevronDown,
   Loader2,
   LogOut,
+  Menu,
   MonitorOff,
-  ShieldCheck,
+  X,
 } from 'lucide-react';
+import type { ViewMode } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { DuotoneIcon } from '@/components/icons/DuotoneIcons';
 
 export interface SessionControlsProps {
   className?: string;
+  activeView?: ViewMode;
+  graphControlsOpen?: boolean;
+  hasActiveGraphFilter?: boolean;
+  onToggleGraphControls?: () => void;
 }
 
 /**
- * Ultra-discreet floating top-right frosted glass session control matching TopBrandMark.
- * Provides instant sign-out for the current browser and a compact popover to revoke
- * all active sessions across devices.
+ * Minimalist floating top-right menu button.
+ * Stays closed as a single circular frosted-glass icon button; expands into a compact
+ * settings dropdown with subtle session status, Graph View controls, Sign Out, and
+ * Revoke All Sessions.
  */
 export function SessionControls({
   className,
+  activeView = 'graph',
+  graphControlsOpen = false,
+  hasActiveGraphFilter = false,
+  onToggleGraphControls,
 }: SessionControlsProps): React.JSX.Element {
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [logoutScope, setLogoutScope] = React.useState<'single' | 'all' | null>(
@@ -82,6 +93,11 @@ export function SessionControls({
     }
   }, [isLoggingOut]);
 
+  const handleOpenGraphControls = React.useCallback(() => {
+    setMenuOpen(false);
+    onToggleGraphControls?.();
+  }, [onToggleGraphControls]);
+
   const frostedGlassPillClass =
     'border border-white/60 bg-white/55 shadow-[0_10px_28px_rgba(12,28,84,0.16),inset_0_1px_0_rgba(255,255,255,0.65)] backdrop-blur-xl';
 
@@ -90,104 +106,133 @@ export function SessionControls({
       <div
         ref={containerRef}
         className={cn(
-          'pointer-events-none fixed top-4 right-5 z-30 flex flex-col items-end',
+          'pointer-events-none fixed top-4 right-5 z-50 flex flex-col items-end',
           className,
         )}
       >
-        {/* Top-Right Compact Session Pill */}
-        <div
+        {/* Single Minimalist Top-Right Menu Circle Button */}
+        <button
+          ref={triggerRef}
+          type="button"
+          disabled={isLoggingOut}
+          onClick={() => {
+            if (graphControlsOpen && !menuOpen && onToggleGraphControls) {
+              onToggleGraphControls();
+              return;
+            }
+            setMenuOpen((prev) => !prev);
+          }}
+          aria-label={
+            graphControlsOpen && !menuOpen
+              ? 'Fechar controle do gráfico'
+              : menuOpen
+                ? 'Fechar menu'
+                : 'Abrir menu e configurações'
+          }
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          aria-controls={menuId}
+          title={
+            graphControlsOpen && !menuOpen
+              ? 'Fechar controle do gráfico'
+              : 'Menu e configurações'
+          }
           className={cn(
             frostedGlassPillClass,
-            'pointer-events-auto inline-flex items-center gap-1 rounded-full py-1 pl-2.5 pr-1 text-[12px] tracking-[-0.015em] text-slate-900 transition-all duration-150',
+            'pointer-events-auto relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-slate-900 transition-all duration-150 hover:bg-white/75 active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2048ff]/35 disabled:pointer-events-none disabled:opacity-50',
+            (menuOpen || graphControlsOpen) &&
+              'border-[#141519] bg-[#141519] text-white shadow-[0_12px_30px_rgba(14,24,60,0.26)] hover:bg-[#23262F]',
           )}
         >
-          {/* Active Session Indicator */}
-          <span
-            className="inline-flex items-center gap-1.5 pr-1"
-            title="Sessão autenticada e criptografada"
-          >
+          {menuOpen || graphControlsOpen ? (
+            <X aria-hidden="true" className="h-4 w-4" />
+          ) : (
+            <Menu aria-hidden="true" className="h-4 w-4" />
+          )}
+
+          {hasActiveGraphFilter && !menuOpen && !graphControlsOpen ? (
             <span
               aria-hidden="true"
-              className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#147A4B] ring-2 ring-[#147A4B]/20"
+              className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#7C4DFF] ring-2 ring-white/80"
             />
-            <ShieldCheck
-              aria-hidden="true"
-              className="h-3.5 w-3.5 shrink-0 text-slate-700"
-            />
-            <span className="hidden whitespace-nowrap text-[11.5px] font-medium text-slate-700 sm:inline">
-              Sessão ativa
-            </span>
-          </span>
+          ) : null}
+        </button>
 
-          <span
-            aria-hidden="true"
-            className="h-3 w-px shrink-0 bg-slate-900/15"
-          />
-
-          {/* Quick Sign Out Button */}
-          <button
-            type="button"
-            disabled={isLoggingOut}
-            onClick={() => {
-              void handleLogout(false);
-            }}
-            aria-label="Sair deste navegador"
-            title="Sair deste navegador"
-            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full px-2 text-[11.5px] font-semibold tracking-[-0.015em] text-slate-900 transition-colors duration-150 hover:bg-white/70 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2048ff]/35 disabled:pointer-events-none disabled:opacity-55"
-          >
-            {logoutScope === 'single' ? (
-              <Loader2
-                aria-hidden="true"
-                className="h-3 w-3 animate-spin text-slate-700"
-              />
-            ) : (
-              <LogOut
-                aria-hidden="true"
-                className="h-3 w-3 text-slate-700"
-              />
-            )}
-            <span>Sair</span>
-          </button>
-
-          {/* Compact Popover Toggle */}
-          <button
-            ref={triggerRef}
-            type="button"
-            disabled={isLoggingOut}
-            onClick={() => setMenuOpen((prev) => !prev)}
-            aria-label="Opções de sessão"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            aria-controls={menuId}
-            title="Mais opções de sessão"
-            className={cn(
-              'inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-slate-600 transition-all duration-150 hover:bg-white/75 hover:text-slate-900 active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2048ff]/35 disabled:pointer-events-none disabled:opacity-50',
-              menuOpen && 'bg-white/80 text-slate-950',
-            )}
-          >
-            <ChevronDown
-              aria-hidden="true"
-              className={cn(
-                'h-3.5 w-3.5 transition-transform duration-150',
-                menuOpen && 'rotate-180',
-              )}
-            />
-          </button>
-        </div>
-
-        {/* Compact Frosted Session Popover */}
+        {/* Compact Frosted Settings & Session Dropdown */}
         <AnimatePresence>
           {menuOpen ? (
             <motion.div
               id={menuId}
               role="menu"
-              aria-label="Opções de encerramento de sessão"
+              aria-label="Menu de configurações e sessão"
               initial={{ opacity: 0, y: -6, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -4, scale: 0.97 }}
               transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
-              className="pointer-events-auto mt-1.5 w-[228px] origin-top-right rounded-2xl border border-white/75 bg-white/90 p-1.5 shadow-[0_18px_46px_rgba(12,28,84,0.18),inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-xl"
+              className="pointer-events-auto mt-2 w-[224px] origin-top-right rounded-2xl border border-white/75 bg-white/92 p-1.5 shadow-[0_18px_46px_rgba(12,28,84,0.18),inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-xl"
             >
+              {/* Subtle Compact Session Status Row */}
+              <div className="flex items-center justify-between px-2.5 py-1.5">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#129A67] ring-2 ring-[#129A67]/20"
+                  />
+                  <span>Sessão ativa</span>
+                </span>
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.06em] text-slate-400">
+                  Privado
+                </span>
+              </div>
+
+              <div
+                role="separator"
+                className="my-1 h-px bg-slate-900/[0.06]"
+              />
+
+              {/* Graph View Controls Toggle */}
+              {onToggleGraphControls ? (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleOpenGraphControls}
+                    className={cn(
+                      'flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2048ff]/30',
+                      graphControlsOpen && activeView === 'graph'
+                        ? 'bg-[#EBF3FF] text-[#1554C9]'
+                        : 'text-slate-800 hover:bg-slate-900/[0.05] hover:text-[#141519]',
+                    )}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <DuotoneIcon
+                        name="sliders"
+                        tone={graphControlsOpen ? 'purple' : 'blue'}
+                        size={14}
+                        className="shrink-0"
+                      />
+                      <span>Controle do Gráfico</span>
+                    </span>
+                    {graphControlsOpen && activeView === 'graph' ? (
+                      <span className="text-[10px] font-semibold text-[#1554C9]">
+                        Ativo
+                      </span>
+                    ) : hasActiveGraphFilter ? (
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 rounded-full bg-[#7C4DFF]"
+                      />
+                    ) : null}
+                  </button>
+
+                  <div
+                    role="separator"
+                    className="my-1 h-px bg-slate-900/[0.06]"
+                  />
+                </>
+              ) : null}
+
+              {/* Single-Browser Sign Out */}
               <button
                 type="button"
                 role="menuitem"
@@ -208,14 +253,10 @@ export function SessionControls({
                     className="h-3.5 w-3.5 shrink-0 text-slate-500"
                   />
                 )}
-                <span>Sair deste navegador</span>
+                <span>Sair</span>
               </button>
 
-              <div
-                role="separator"
-                className="my-1 h-px bg-slate-900/[0.06]"
-              />
-
+              {/* Global Session Revocation */}
               <button
                 type="button"
                 role="menuitem"
