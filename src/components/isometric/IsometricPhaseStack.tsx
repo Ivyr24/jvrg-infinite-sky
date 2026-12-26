@@ -26,6 +26,7 @@ import {
   getBrandStats,
 } from '@/lib/utils';
 import {
+  DUOTONE_PALETTE,
   DuotoneIcon,
   type DuotoneIconName,
 } from '@/components/icons/DuotoneIcons';
@@ -1824,16 +1825,24 @@ export function IsometricPhaseStack({
             transition={{ duration: 0.18 }}
             className="flex min-w-0 items-center gap-2.5"
           >
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#EEF4FF] px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#2052E8]">
+            <span
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border-[1.25px] px-2.5 py-[3.5px] text-[11px] font-medium leading-none tracking-[-0.01em] whitespace-nowrap select-none"
+              style={{
+                borderColor: `${DUOTONE_PALETTE[selectedMeta.tone].border}CC`,
+                backgroundColor: DUOTONE_PALETTE[selectedMeta.tone].bg,
+                color: DUOTONE_PALETTE[selectedMeta.tone].text,
+                boxShadow: `0 1px 2px ${DUOTONE_PALETTE[selectedMeta.tone].border}14`,
+              }}
+            >
               {selectedPhase.number === '02' ? (
-                <InstagramLogo size={11} />
+                <InstagramLogo size={12} />
               ) : selectedPhase.number === '04' ? (
                 <WhopLogo variant="badge" size={12} />
               ) : (
                 <DuotoneIcon
                   name={selectedMeta.icon}
                   tone={selectedMeta.tone}
-                  size={11}
+                  size={13}
                 />
               )}
               <span>{selectedMeta.code}</span>

@@ -202,9 +202,9 @@ export function MetaViewsChart({
                     target="_blank"
                     rel="noopener noreferrer"
                     title="Abrir perfil do Instagram"
-                    className="inline-flex items-center gap-1 rounded-full bg-[#EEF4FF] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.04em] text-[#2052E8] transition-colors hover:bg-[#DCEBFF]"
+                    className="inline-flex items-center gap-1 rounded-full border-[1.25px] border-[#1B66F0]/80 bg-[#EBF3FF] px-2 py-[3px] text-[11px] font-medium leading-none tracking-[-0.01em] text-[#1554C9] shadow-[0_1px_2px_rgba(27,102,240,0.08)] transition-colors hover:brightness-[0.97]"
                   >
-                    <InstagramLogo size={16} />
+                    <InstagramLogo size={14} />
                     <span>IG</span>
                     <ArrowUpRight className="h-2.5 w-2.5" />
                   </a>
@@ -215,9 +215,9 @@ export function MetaViewsChart({
                     target="_blank"
                     rel="noopener noreferrer"
                     title="Abrir página do Facebook"
-                    className="inline-flex items-center gap-1 rounded-full bg-[#FEF6E6] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.04em] text-[#B4690E] transition-colors hover:bg-[#FDEBC8]"
+                    className="inline-flex items-center gap-1 rounded-full border-[1.25px] border-[#F57C00]/80 bg-[#FFF3E6] px-2 py-[3px] text-[11px] font-medium leading-none tracking-[-0.01em] text-[#C45A00] shadow-[0_1px_2px_rgba(245,124,0,0.08)] transition-colors hover:brightness-[0.97]"
                   >
-                    <FacebookLogo size={16} />
+                    <FacebookLogo size={14} />
                     <span>FB</span>
                     <ArrowUpRight className="h-2.5 w-2.5" />
                   </a>
@@ -230,18 +230,18 @@ export function MetaViewsChart({
 
         <div className="flex shrink-0 items-center gap-2">
           {meta.status.connected ? (
-            <MinimalStatusPill tone="green" dot>
+            <MinimalStatusPill tone="green" icon="check">
               Meta Live
             </MinimalStatusPill>
           ) : dataMode === 'preview' ? (
-            <MinimalStatusPill tone="amber" dot>
+            <MinimalStatusPill tone="amber" icon="fast">
               Preview
             </MinimalStatusPill>
           ) : (
             <button
               type="button"
               onClick={onConnectMeta}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF4FF] px-3 py-1 text-[11px] font-semibold text-[#2052E8] transition-colors hover:bg-[#DCEBFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2052E8]/35"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border-[1.25px] border-[#1B66F0]/80 bg-[#EBF3FF] px-3 py-1 text-[11.5px] font-medium leading-none tracking-[-0.01em] text-[#1554C9] shadow-[0_1px_2px_rgba(27,102,240,0.08)] transition-all hover:-translate-y-[0.5px] hover:brightness-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B66F0]/35"
             >
               <Plug className="h-3 w-3" />
               <span>Conectar Meta</span>

@@ -426,7 +426,9 @@ export function NodeInspectorSheet({
       {/* Compact Frosted Header: Phase Pill + Asset Name + Real Brand Logos + Objective + URLs */}
       <header className="shrink-0 border-b border-slate-900/[0.06] px-4 py-3.5 [@media(max-height:780px)]:px-3.5 [@media(max-height:780px)]:py-3">
         <div className="flex items-center justify-between gap-2">
-          <MinimalStatusPill tone="blue">FASE {phase.number}</MinimalStatusPill>
+          <MinimalStatusPill tone="navy" icon="phases">
+            Fase {phase.number}
+          </MinimalStatusPill>
           {onClose ? (
             <button
               type="button"

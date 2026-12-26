@@ -415,15 +415,15 @@ export function WhopSalesChart({
           </div>
 
           {whop.webhookSynced ? (
-            <MinimalStatusPill tone="green" surface={surfaceTone} dot>
+            <MinimalStatusPill tone="green" surface={surfaceTone} icon="secure">
               Webhook Ativo
             </MinimalStatusPill>
           ) : whop.status.connected ? (
-            <MinimalStatusPill tone="green" surface={surfaceTone} dot>
+            <MinimalStatusPill tone="green" surface={surfaceTone} icon="finance">
               Whop Live
             </MinimalStatusPill>
           ) : dataMode === 'preview' ? (
-            <MinimalStatusPill tone="amber" surface={surfaceTone} dot>
+            <MinimalStatusPill tone="amber" surface={surfaceTone} icon="fast">
               Preview
             </MinimalStatusPill>
           ) : (

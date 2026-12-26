@@ -35,6 +35,7 @@ import {
   MinimalStatusPill,
   type MinimalPillTone,
 } from '@/components/ui/MinimalCard';
+import type { DuotoneIconName } from '@/components/icons/DuotoneIcons';
 import {
   FacebookLogo,
   InstagramLogo,
@@ -61,40 +62,42 @@ interface ExternalLinkItem {
 function getStatusPillMeta(status: BrandStatus): {
   label: string;
   tone: MinimalPillTone;
+  icon: DuotoneIconName;
 } {
   switch (status) {
     case 'active':
-      return { label: 'Active', tone: 'green' };
+      return { label: 'Active', tone: 'green', icon: 'check' };
     case 'paused':
-      return { label: 'Paused', tone: 'amber' };
+      return { label: 'Paused', tone: 'amber', icon: 'fast' };
     default:
-      return { label: 'Planning', tone: 'blue' };
+      return { label: 'Planning', tone: 'blue', icon: 'spark' };
   }
 }
 
 function getNodeGroupMeta(group: ObsidianNodeGroup): {
   label: string;
   tone: MinimalPillTone;
+  icon: DuotoneIconName;
 } {
   switch (group) {
     case 'brand':
-      return { label: 'Brand', tone: 'slate' };
+      return { label: 'Brand', tone: 'navy', icon: 'secure' };
     case 'product':
-      return { label: 'Product', tone: 'amber' };
+      return { label: 'Product', tone: 'amber', icon: 'boot' };
     case 'videos':
-      return { label: 'Videos', tone: 'blue' };
+      return { label: 'Videos', tone: 'blue', icon: 'video' };
     case 'refs':
-      return { label: 'Reference', tone: 'rose' };
+      return { label: 'Reference', tone: 'purple', icon: 'simple' };
     case 'ideas':
-      return { label: 'Idea Bank', tone: 'amber' };
+      return { label: 'Idea Bank', tone: 'amber', icon: 'spark' };
     case 'bio':
-      return { label: 'Bio Funnel', tone: 'blue' };
+      return { label: 'Bio Funnel', tone: 'cyan', icon: 'link' };
     case 'whop':
-      return { label: 'Whop Store', tone: 'green' };
+      return { label: 'Whop Store', tone: 'green', icon: 'store' };
     case 'skills':
-      return { label: 'AI Skill', tone: 'slate' };
+      return { label: 'AI Skill', tone: 'purple', icon: 'spark' };
     default:
-      return { label: 'Cluster', tone: 'slate' };
+      return { label: 'Cluster', tone: 'slate', icon: 'graph' };
   }
 }
 
@@ -275,7 +278,7 @@ export function BrandPreviewCard({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
-                  <MinimalStatusPill tone={statusMeta.tone} dot>
+                  <MinimalStatusPill tone={statusMeta.tone} icon={statusMeta.icon}>
                     {statusMeta.label}
                   </MinimalStatusPill>
 
@@ -347,7 +350,10 @@ export function BrandPreviewCard({
                     className="border-[#2052E8]/20 bg-[#EEF4FF]/45"
                     rightSlot={
                       <>
-                        <MinimalStatusPill tone={subNodeGroupMeta.tone}>
+                        <MinimalStatusPill
+                          tone={subNodeGroupMeta.tone}
+                          icon={subNodeGroupMeta.icon}
+                        >
                           {subNodeGroupMeta.label}
                         </MinimalStatusPill>
                         {onClearSelectedNode ? (

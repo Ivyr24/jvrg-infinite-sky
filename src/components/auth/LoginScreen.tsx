@@ -15,7 +15,8 @@ import {
 import type { SkyBackdropVariant } from '@/lib/art-system';
 import { cn } from '@/lib/utils';
 import { ContinuousSkyBg } from '@/components/sky/ContinuousSkyBg';
-import { MinimalCard, MinimalStatusPill } from '@/components/ui/MinimalCard';
+import { DuotonePillBadge } from '@/components/icons/DuotonePillBadge';
+import { MinimalCard } from '@/components/ui/MinimalCard';
 import { Input, Label, Switch } from '@/components/ui/primitives';
 
 export interface LoginScreenProps {
@@ -395,9 +396,12 @@ export function LoginScreen({
             <MinimalCard variant="frosted" padding="lg" className="w-full">
               {/* Card Header */}
               <div className="flex flex-col items-start">
-                <MinimalStatusPill tone="blue" dot>
-                  ACESSO PRIVADO
-                </MinimalStatusPill>
+                <DuotonePillBadge
+                  icon="secure"
+                  label="Acesso Privado"
+                  tone="navy"
+                  size="sm"
+                />
                 <h1 className="mt-3.5 text-[24px] font-semibold leading-tight tracking-[-0.03em] text-[#141519]">
                   Entrar no JVRG
                 </h1>

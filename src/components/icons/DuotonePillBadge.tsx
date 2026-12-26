@@ -21,8 +21,8 @@ const SIZE_STYLES: Record<
   NonNullable<DuotonePillBadgeProps['size']>,
   { pill: string; icon: number }
 > = {
-  xs: { pill: 'px-2 py-0.5 text-[11px] gap-1', icon: 13 },
-  sm: { pill: 'px-2.5 py-1 text-[12px] gap-1.5', icon: 15 },
+  xs: { pill: 'px-2 py-[3px] text-[11px] gap-1.5', icon: 13 },
+  sm: { pill: 'px-2.5 py-[4px] text-[12px] gap-1.5', icon: 15 },
   md: { pill: 'px-3.5 py-1.5 text-[13.5px] gap-2', icon: 18 },
 };
 
@@ -43,7 +43,7 @@ export function DuotonePillBadge({
   const sizing = SIZE_STYLES[size];
 
   const baseClassName = cn(
-    'inline-flex items-center justify-center rounded-full border-[1.5px] font-medium leading-none tracking-[-0.01em] whitespace-nowrap select-none',
+    'inline-flex items-center justify-center rounded-full border-[1.25px] font-medium leading-none tracking-[-0.01em] whitespace-nowrap select-none',
     sizing.pill,
     active && 'ring-2 ring-offset-1',
     onClick &&
@@ -52,12 +52,12 @@ export function DuotonePillBadge({
   );
 
   const style: PillCSSProperties = {
-    borderColor: palette.border,
+    borderColor: `${palette.border}CC`,
     backgroundColor: palette.bg,
     color: palette.text,
     boxShadow: active
-      ? `0 2px 8px ${palette.border}33, 0 1px 0 0 ${palette.border}`
-      : `0 1px 0 0 ${palette.border}`,
+      ? `0 2px 8px ${palette.border}2E`
+      : `0 1px 2px ${palette.border}14`,
     '--tw-ring-color': palette.border,
   };
 

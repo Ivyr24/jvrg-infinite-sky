@@ -434,7 +434,9 @@ export function DashboardView({
                       {viewsDelta}
                     </MinimalStatusPill>
                   ) : (
-                    <MinimalStatusPill tone="blue">IG + FB</MinimalStatusPill>
+                    <MinimalStatusPill tone="blue" icon="eye">
+                      IG + FB
+                    </MinimalStatusPill>
                   )}
                 </div>
                 <div className="mt-2 text-[28px] font-semibold leading-none tracking-[-0.035em] text-[#141519] tabular-nums sm:text-[30px]">
@@ -469,7 +471,9 @@ export function DashboardView({
                       {revenueDelta}
                     </MinimalStatusPill>
                   ) : (
-                    <MinimalStatusPill tone="green">Whop</MinimalStatusPill>
+                    <MinimalStatusPill tone="green" icon="finance">
+                      Whop
+                    </MinimalStatusPill>
                   )}
                 </div>
                 <div className="mt-2 text-[28px] font-semibold leading-none tracking-[-0.035em] text-[#141519] tabular-nums sm:text-[30px]">
@@ -502,7 +506,9 @@ export function DashboardView({
                       {visitsDelta}
                     </MinimalStatusPill>
                   ) : (
-                    <MinimalStatusPill tone="slate">Site</MinimalStatusPill>
+                    <MinimalStatusPill tone="cyan" icon="digital">
+                      Site
+                    </MinimalStatusPill>
                   )}
                 </div>
                 <div className="mt-2 text-[28px] font-semibold leading-none tracking-[-0.035em] text-[#141519] tabular-nums sm:text-[30px]">
@@ -534,7 +540,9 @@ export function DashboardView({
                   <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-slate-400">
                     Conversão Checkout
                   </span>
-                  <MinimalStatusPill tone="blue">Site → Whop</MinimalStatusPill>
+                  <MinimalStatusPill tone="blue" icon="fluid">
+                    Site → Whop
+                  </MinimalStatusPill>
                 </div>
                 <div className="mt-2 text-[28px] font-semibold leading-none tracking-[-0.035em] text-[#141519] tabular-nums sm:text-[30px]">
                   {formatPercent(resolvedSnapshot.whop.checkoutConversionRate)}

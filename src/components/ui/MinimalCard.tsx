@@ -1,9 +1,23 @@
 'use client';
 
 import * as React from 'react';
+import type { DuotoneTone } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import {
+  DuotoneIcon,
+  type DuotoneIconName,
+} from '@/components/icons/DuotoneIcons';
 
-export type MinimalPillTone = 'green' | 'amber' | 'blue' | 'slate' | 'rose';
+export type MinimalPillTone =
+  | 'green'
+  | 'amber'
+  | 'orange'
+  | 'blue'
+  | 'purple'
+  | 'navy'
+  | 'cyan'
+  | 'slate'
+  | 'rose';
 export type MinimalCardVariant = 'frosted' | 'obsidian';
 export type MinimalSurfaceTone = 'light' | 'dark';
 
@@ -151,50 +165,80 @@ export function ObsidianPixelWave({
 }
 
 const PILL_TONE_CLASSES: Record<MinimalPillTone, string> = {
-  green: 'bg-[#EAF7F0] text-[#147A4B]',
-  amber: 'bg-[#FEF6E6] text-[#B4690E]',
-  blue: 'bg-[#EEF4FF] text-[#2052E8]',
-  slate: 'bg-slate-100 text-slate-600',
-  rose: 'bg-[#FDECEF] text-[#C4325B]',
+  green: 'border-[#129A67]/80 bg-[#E8F8F0] text-[#0E7B52] shadow-[0_1px_2px_rgba(18,154,103,0.08)]',
+  amber: 'border-[#F57C00]/80 bg-[#FFF3E6] text-[#C45A00] shadow-[0_1px_2px_rgba(245,124,0,0.08)]',
+  orange: 'border-[#F57C00]/80 bg-[#FFF3E6] text-[#C45A00] shadow-[0_1px_2px_rgba(245,124,0,0.08)]',
+  blue: 'border-[#1B66F0]/80 bg-[#EBF3FF] text-[#1554C9] shadow-[0_1px_2px_rgba(27,102,240,0.08)]',
+  purple: 'border-[#7C4DFF]/80 bg-[#F2ECFF] text-[#6638DF] shadow-[0_1px_2px_rgba(124,77,255,0.08)]',
+  navy: 'border-[#213B8C]/80 bg-[#ECEFF9] text-[#1B3175] shadow-[0_1px_2px_rgba(33,59,140,0.08)]',
+  cyan: 'border-[#06A5B8]/80 bg-[#E7F9FB] text-[#067B8A] shadow-[0_1px_2px_rgba(6,165,184,0.08)]',
+  slate: 'border-[#4F6286]/65 bg-[#EFF3FA] text-[#354666] shadow-[0_1px_2px_rgba(33,59,140,0.06)]',
+  rose: 'border-[#DF3E6B]/75 bg-[#FFF0F4] text-[#B8284F] shadow-[0_1px_2px_rgba(223,62,107,0.08)]',
 };
 
 const PILL_DARK_TONE_CLASSES: Record<MinimalPillTone, string> = {
-  green: 'bg-[#147A4B]/25 text-[#6EE7B7]',
-  amber: 'bg-[#B4690E]/25 text-[#FCD34D]',
-  blue: 'bg-[#2052E8]/30 text-[#93C5FD]',
-  slate: 'bg-white/10 text-white/75',
-  rose: 'bg-[#C4325B]/25 text-[#FDA4AF]',
+  green: 'border-[#34D399]/65 bg-[#129A67]/20 text-[#6EE7B7]',
+  amber: 'border-[#FBBF24]/65 bg-[#F57C00]/20 text-[#FCD34D]',
+  orange: 'border-[#FB923C]/65 bg-[#F57C00]/20 text-[#FDBA74]',
+  blue: 'border-[#60A5FA]/65 bg-[#1B66F0]/22 text-[#93C5FD]',
+  purple: 'border-[#A78BFA]/65 bg-[#7C4DFF]/22 text-[#C4B5FD]',
+  navy: 'border-[#818CF8]/60 bg-[#213B8C]/30 text-[#C7D2FE]',
+  cyan: 'border-[#22D3EE]/65 bg-[#06A5B8]/22 text-[#67E8F9]',
+  slate: 'border-white/25 bg-white/10 text-white/80',
+  rose: 'border-[#FB7185]/65 bg-[#DF3E6B]/22 text-[#FDA4AF]',
 };
 
 const PILL_DOT_CLASSES: Record<MinimalPillTone, string> = {
-  green: 'bg-[#147A4B]',
-  amber: 'bg-[#B4690E]',
-  blue: 'bg-[#2052E8]',
-  slate: 'bg-slate-400',
-  rose: 'bg-[#C4325B]',
+  green: 'bg-[#129A67]',
+  amber: 'bg-[#F57C00]',
+  orange: 'bg-[#F57C00]',
+  blue: 'bg-[#1B66F0]',
+  purple: 'bg-[#7C4DFF]',
+  navy: 'bg-[#213B8C]',
+  cyan: 'bg-[#06A5B8]',
+  slate: 'bg-[#4F6286]',
+  rose: 'bg-[#DF3E6B]',
 };
 
 const PILL_DARK_DOT_CLASSES: Record<MinimalPillTone, string> = {
   green: 'bg-[#6EE7B7]',
   amber: 'bg-[#FCD34D]',
+  orange: 'bg-[#FDBA74]',
   blue: 'bg-[#93C5FD]',
-  slate: 'bg-white/60',
+  purple: 'bg-[#C4B5FD]',
+  navy: 'bg-[#C7D2FE]',
+  cyan: 'bg-[#67E8F9]',
+  slate: 'bg-white/65',
   rose: 'bg-[#FDA4AF]',
+};
+
+const PILL_TO_DUOTONE_TONE: Record<MinimalPillTone, DuotoneTone> = {
+  green: 'green',
+  amber: 'orange',
+  orange: 'orange',
+  blue: 'blue',
+  purple: 'purple',
+  navy: 'navy',
+  cyan: 'cyan',
+  slate: 'navy',
+  rose: 'purple',
 };
 
 export interface MinimalStatusPillProps extends React.HTMLAttributes<HTMLSpanElement> {
   tone?: MinimalPillTone;
   surface?: MinimalSurfaceTone;
   dot?: boolean;
+  icon?: DuotoneIconName;
 }
 
 /**
- * Tiny soft pastel status pill (green / amber / blue / slate / rose).
+ * Unified minimalist outlined pastel pill tag (matching the project-wide duotone pill system).
  */
 export function MinimalStatusPill({
   tone = 'slate',
   surface = 'light',
   dot = false,
+  icon,
   className,
   children,
   ...props
@@ -203,13 +247,20 @@ export function MinimalStatusPill({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] leading-none whitespace-nowrap',
+        'inline-flex items-center gap-1.5 rounded-full border-[1.25px] px-2.5 py-[3.5px] text-[11px] font-medium tracking-[-0.01em] leading-none whitespace-nowrap select-none',
         isDark ? PILL_DARK_TONE_CLASSES[tone] : PILL_TONE_CLASSES[tone],
         className,
       )}
       {...props}
     >
-      {dot ? (
+      {icon ? (
+        <DuotoneIcon
+          name={icon}
+          tone={PILL_TO_DUOTONE_TONE[tone]}
+          size={13}
+          className="shrink-0"
+        />
+      ) : dot ? (
         <span
           aria-hidden="true"
           className={cn(

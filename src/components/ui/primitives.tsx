@@ -124,16 +124,19 @@ Label.displayName = 'Label';
 /* -------------------------------------------------------------------------- */
 
 export const badgeVariants = cva(
-  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-none tracking-[0.01em]',
+  'inline-flex items-center gap-1.5 rounded-full border-[1.25px] px-2.5 py-[3.5px] text-[11px] font-medium leading-none tracking-[-0.01em] whitespace-nowrap select-none',
   {
     variants: {
       variant: {
-        default: 'border-slate-900/[0.1] bg-white/80 text-slate-700',
-        dark: 'border-[#151820] bg-[#151820] text-white',
-        coral: 'border-[#EA5846]/25 bg-[#EA5846]/10 text-[#C83D2D]',
-        cobalt: 'border-[#1E6CEB]/25 bg-[#1E6CEB]/10 text-[#1552B8]',
-        gold: 'border-[#F2B538]/35 bg-[#F2B538]/15 text-[#9C6C0C]',
-        rose: 'border-[#E65A85]/25 bg-[#E65A85]/10 text-[#B8325D]',
+        default: 'border-[#4F6286]/65 bg-[#EFF3FA] text-[#354666]',
+        dark: 'border-[#213B8C]/80 bg-[#ECEFF9] text-[#1B3175]',
+        coral: 'border-[#F57C00]/80 bg-[#FFF3E6] text-[#C45A00]',
+        cobalt: 'border-[#1B66F0]/80 bg-[#EBF3FF] text-[#1554C9]',
+        gold: 'border-[#F57C00]/80 bg-[#FFF3E6] text-[#C45A00]',
+        rose: 'border-[#DF3E6B]/75 bg-[#FFF0F4] text-[#B8284F]',
+        green: 'border-[#129A67]/80 bg-[#E8F8F0] text-[#0E7B52]',
+        purple: 'border-[#7C4DFF]/80 bg-[#F2ECFF] text-[#6638DF]',
+        cyan: 'border-[#06A5B8]/80 bg-[#E7F9FB] text-[#067B8A]',
       },
     },
     defaultVariants: {
