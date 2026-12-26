@@ -1137,7 +1137,7 @@ export function IntegrationsModal({
                       placeholder={
                         hasMetaServerCredentials
                           ? 'Token ativo no servidor (digite para substituir)'
-                          : 'EAAG...'
+                          : 'IGAA... (Instagram direto) ou EAA... (Meta)'
                       }
                       autoComplete="off"
                       spellCheck={false}

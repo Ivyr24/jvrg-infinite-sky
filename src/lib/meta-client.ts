@@ -7,6 +7,9 @@ import {
 import type { MetaConfigSource, MetaDailyPoint, MetaVideoItem } from '@/lib/types';
 
 const META_GRAPH_BASE_URL = 'https://graph.facebook.com/v21.0';
+const IG_GRAPH_BASE_URL = 'https://graph.instagram.com/v21.0';
+const IG_REFRESH_TOKEN_URL = 'https://graph.instagram.com/refresh_access_token';
+const IG_TOKEN_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000; // Refresh long-lived IG tokens after 24h
 const META_KV_SECRET_KEY = 'secrets:meta';
 const META_KV_DIAGNOSTICS_PREFIX = 'meta:diagnostics:';
 const META_TIMEOUT_MS = 8_000;
@@ -41,8 +44,20 @@ export interface MetaDiagnostics {
 
 interface RuntimeMetaStore {
   accessToken?: string;
+  igDirectToken?: string;
   igAccountId?: string;
   fbPageId?: string;
+  tokenUpdatedAt?: string;
+  igTokenUpdatedAt?: string;
+}
+
+/**
+ * Detects direct Instagram API with Instagram Login tokens (e.g. `IGAA...`, `IGQ...`, `IG...`),
+ * which authenticate against `graph.instagram.com` without needing a Facebook Page.
+ */
+export function isDirectInstagramToken(token?: string): boolean {
+  if (!token) return false;
+  return token.trim().startsWith('IG');
 }
 
 declare global {
@@ -107,6 +122,7 @@ function getRuntimeMetaStore(): RuntimeMetaStore {
  */
 export function setRuntimeMetaCredentials(input: {
   accessToken?: string;
+  igDirectToken?: string;
   igAccountId?: string;
   fbPageId?: string;
 }): void {
@@ -114,6 +130,10 @@ export function setRuntimeMetaCredentials(input: {
   if (typeof input.accessToken === 'string') {
     const trimmed = input.accessToken.trim();
     store.accessToken = trimmed.length > 0 ? trimmed : undefined;
+  }
+  if (typeof input.igDirectToken === 'string') {
+    const trimmed = input.igDirectToken.trim();
+    store.igDirectToken = trimmed.length > 0 ? trimmed : undefined;
   }
   if (typeof input.igAccountId === 'string') {
     const trimmed = input.igAccountId.trim();
@@ -128,14 +148,18 @@ export function setRuntimeMetaCredentials(input: {
 export function clearRuntimeMetaCredentials(): void {
   const store = getRuntimeMetaStore();
   store.accessToken = undefined;
+  store.igDirectToken = undefined;
   store.igAccountId = undefined;
   store.fbPageId = undefined;
 }
 
 export interface EffectiveMetaCredentials {
   accessToken?: string;
+  igDirectToken?: string;
   igAccountId?: string;
   fbPageId?: string;
+  tokenUpdatedAt?: string;
+  igTokenUpdatedAt?: string;
   source: MetaConfigSource;
   configured: boolean;
 }
@@ -222,26 +246,72 @@ export function getMetaPublicConfigStatus(): {
  */
 export async function savePersistedMetaCredentials(input: {
   accessToken?: string;
+  igDirectToken?: string;
   igAccountId?: string;
   fbPageId?: string;
+  clearFbPageId?: boolean;
+  clearIgAccountId?: boolean;
 }): Promise<void> {
   const existing = (await readPersistedSecret<RuntimeMetaStore>(META_KV_SECRET_KEY)) ?? {};
   const next: RuntimeMetaStore = { ...existing };
 
   if (typeof input.accessToken === 'string' && input.accessToken.trim().length > 0) {
     next.accessToken = input.accessToken.trim();
+    next.tokenUpdatedAt = new Date().toISOString();
   }
-  if (typeof input.igAccountId === 'string') {
+  if (typeof input.igDirectToken === 'string' && input.igDirectToken.trim().length > 0) {
+    next.igDirectToken = input.igDirectToken.trim();
+    next.igTokenUpdatedAt = new Date().toISOString();
+  }
+  if (input.clearIgAccountId) {
+    next.igAccountId = undefined;
+  } else if (typeof input.igAccountId === 'string') {
     const trimmed = input.igAccountId.trim();
     next.igAccountId = trimmed.length > 0 ? trimmed : undefined;
   }
-  if (typeof input.fbPageId === 'string') {
+  if (input.clearFbPageId) {
+    next.fbPageId = undefined;
+  } else if (typeof input.fbPageId === 'string') {
     const trimmed = input.fbPageId.trim();
     next.fbPageId = trimmed.length > 0 ? trimmed : undefined;
   }
 
   setRuntimeMetaCredentials(next);
   await writePersistedSecret(META_KV_SECRET_KEY, next);
+}
+
+/**
+ * Automatically refreshes a long-lived Instagram Login User Access Token (60-day TTL)
+ * so the connection stays alive indefinitely in Cloudflare KV once connected.
+ */
+export async function maybeRefreshInstagramToken(
+  igDirectToken: string,
+  igTokenUpdatedAt?: string,
+): Promise<string> {
+  if (!isDirectInstagramToken(igDirectToken)) return igDirectToken;
+  const lastMs = igTokenUpdatedAt ? new Date(igTokenUpdatedAt).getTime() : 0;
+  if (lastMs > 0 && Date.now() - lastMs < IG_TOKEN_REFRESH_INTERVAL_MS) {
+    return igDirectToken;
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), META_TIMEOUT_MS);
+  try {
+    const url = `${IG_REFRESH_TOKEN_URL}?grant_type=ig_refresh_token&access_token=${encodeURIComponent(igDirectToken)}`;
+    const response = await fetch(url, { method: 'GET', cache: 'no-store', signal: controller.signal });
+    if (!response.ok) return igDirectToken;
+    const body = (await response.json().catch(() => null)) as RawRecord | null;
+    const refreshed = readString(body?.access_token);
+    if (refreshed) {
+      await savePersistedMetaCredentials({ igDirectToken: refreshed }).catch(() => undefined);
+      return refreshed;
+    }
+    return igDirectToken;
+  } catch {
+    return igDirectToken;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 export async function clearPersistedMetaCredentials(): Promise<void> {
@@ -251,39 +321,55 @@ export async function clearPersistedMetaCredentials(): Promise<void> {
 
 export async function resolveMetaCredentialsAsync(override?: {
   accessToken?: string;
+  igDirectToken?: string;
   igAccountId?: string;
   fbPageId?: string;
 }): Promise<EffectiveMetaCredentials> {
   const store = getRuntimeMetaStore();
   const persisted = (await readPersistedSecret<RuntimeMetaStore>(META_KV_SECRET_KEY)) ?? {};
-  const [envToken, envIgId, envFbId] = await Promise.all([
+  const [envToken, envIgDirectToken, envIgId, envFbId] = await Promise.all([
     getRuntimeEnvVar('META_ACCESS_TOKEN'),
+    getRuntimeEnvVar('META_IG_DIRECT_TOKEN'),
     getRuntimeEnvVar('META_IG_ACCOUNT_ID'),
     getRuntimeEnvVar('META_FB_PAGE_ID'),
   ]);
 
   const overrideToken = override?.accessToken?.trim() || undefined;
+  const overrideIgDirectToken = override?.igDirectToken?.trim() || undefined;
   const overrideIgId = override?.igAccountId?.trim() || undefined;
   const overrideFbId = override?.fbPageId?.trim() || undefined;
 
   const igAccountId = overrideIgId ?? persisted.igAccountId ?? store.igAccountId ?? envIgId;
   const fbPageId = overrideFbId ?? persisted.fbPageId ?? store.fbPageId ?? envFbId;
 
-  if (overrideToken) {
-    return { accessToken: overrideToken, igAccountId, fbPageId, source: 'runtime', configured: true };
-  }
-  if (persisted.accessToken) {
-    setRuntimeMetaCredentials({ accessToken: persisted.accessToken, igAccountId, fbPageId });
-    return { accessToken: persisted.accessToken, igAccountId, fbPageId, source: 'runtime', configured: true };
-  }
-  if (store.accessToken) {
-    return { accessToken: store.accessToken, igAccountId, fbPageId, source: 'runtime', configured: true };
-  }
-  if (envToken) {
-    return { accessToken: envToken, igAccountId, fbPageId, source: 'env', configured: true };
+  const accessToken = overrideToken ?? persisted.accessToken ?? store.accessToken ?? envToken;
+  const igDirectToken =
+    overrideIgDirectToken ?? persisted.igDirectToken ?? store.igDirectToken ?? envIgDirectToken;
+
+  const hasRuntime = Boolean(
+    overrideToken || overrideIgDirectToken || persisted.accessToken || persisted.igDirectToken || store.accessToken || store.igDirectToken,
+  );
+  const hasEnv = Boolean(envToken || envIgDirectToken);
+
+  if (persisted.accessToken || persisted.igDirectToken) {
+    setRuntimeMetaCredentials({
+      accessToken: persisted.accessToken,
+      igDirectToken: persisted.igDirectToken,
+      igAccountId,
+      fbPageId,
+    });
   }
 
-  return { accessToken: undefined, igAccountId, fbPageId, source: 'none', configured: false };
+  return {
+    accessToken,
+    igDirectToken,
+    igAccountId,
+    fbPageId,
+    tokenUpdatedAt: persisted.tokenUpdatedAt,
+    igTokenUpdatedAt: persisted.igTokenUpdatedAt,
+    source: hasRuntime ? 'runtime' : hasEnv ? 'env' : 'none',
+    configured: Boolean(accessToken || igDirectToken),
+  };
 }
 
 export async function getMetaPublicConfigStatusAsync(): Promise<{
@@ -322,7 +408,8 @@ export class MetaClientError extends Error {
 }
 
 export interface FetchMetaSummaryParams {
-  accessToken: string;
+  accessToken?: string;
+  igDirectToken?: string;
   igAccountId?: string;
   fbPageId?: string;
   brandId?: string;
@@ -453,12 +540,13 @@ interface GraphFetchResult {
 async function fetchMetaGraph(
   pathAndQuery: string,
   accessToken: string,
+  baseUrl: string = META_GRAPH_BASE_URL,
 ): Promise<GraphFetchResult> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), META_TIMEOUT_MS);
 
   const normalizedPath = pathAndQuery.startsWith('/') ? pathAndQuery : `/${pathAndQuery}`;
-  const url = `${META_GRAPH_BASE_URL}${normalizedPath}`;
+  const url = `${baseUrl}${normalizedPath}`;
 
   try {
     const response = await fetch(url, {
@@ -677,14 +765,16 @@ async function fetchIgInsightsForWindow(
   accessToken: string,
   window: { since: number; until: number },
   dailyMap: Map<string, DailyAccumulator>,
+  baseUrl: string = META_GRAPH_BASE_URL,
 ): Promise<void> {
   const encodedId = encodeURIComponent(igAccountId);
   const baseQuery = `period=day&since=${window.since}&until=${window.until}`;
 
-  // Try modern v21.0 metrics first; if rejected due to metric deprecation/availability, probe individually
+  // Try modern v21.0+ metrics first; if rejected due to metric deprecation/availability, probe individually
   const combinedRes = await fetchMetaGraph(
     `/${encodedId}/insights?metric=views,reach,profile_views&metric_type=time_series&${baseQuery}`,
     accessToken,
+    baseUrl,
   );
   if (combinedRes.ok) {
     applyIgInsightData(combinedRes.body, dailyMap);
@@ -695,15 +785,15 @@ async function fetchIgInsightsForWindow(
   }
 
   const individualMetrics = [
-    'views&metric_type=time_series',
     'reach&metric_type=time_series',
+    'views&metric_type=time_series',
     'profile_views&metric_type=time_series',
     'impressions',
   ];
 
   const results = await Promise.allSettled(
     individualMetrics.map((metricParam) =>
-      fetchMetaGraph(`/${encodedId}/insights?metric=${metricParam}&${baseQuery}`, accessToken),
+      fetchMetaGraph(`/${encodedId}/insights?metric=${metricParam}&${baseQuery}`, accessToken, baseUrl),
     ),
   );
 
@@ -753,6 +843,7 @@ async function fetchFbInsightsForWindow(
 async function fetchIgMediaVideoViews(
   mediaId: string,
   accessToken: string,
+  baseUrl: string = META_GRAPH_BASE_URL,
 ): Promise<number> {
   const encodedId = encodeURIComponent(mediaId);
   const candidates = ['views', 'plays', 'impressions,reach'];
@@ -762,6 +853,7 @@ async function fetchIgMediaVideoViews(
       const res = await fetchMetaGraph(
         `/${encodedId}/insights?metric=${metric}`,
         accessToken,
+        baseUrl,
       );
       if (!res.ok || !isRecord(res.body) || !Array.isArray(res.body.data)) {
         continue;
@@ -798,6 +890,130 @@ function buildTitleFromCaption(caption: string | undefined, fallback: string): s
     return fallback;
   }
   return firstLine.length > 68 ? `${firstLine.slice(0, 65)}...` : firstLine;
+}
+
+async function syncDirectInstagramLogin(
+  accessToken: string,
+  windows: Array<{ since: number; until: number }>,
+  dailyMap: Map<string, DailyAccumulator>,
+): Promise<{
+  igUserId: string;
+  username?: string;
+  followers: number;
+  videos: MetaVideoItem[];
+  totalAccountViews: number;
+}> {
+  const profileRes = await fetchMetaGraph(
+    '/me?fields=user_id,id,username,followers_count,media_count',
+    accessToken,
+    IG_GRAPH_BASE_URL,
+  );
+  if (!profileRes.ok) {
+    throw classifyMetaError(profileRes, 'conta Instagram (Login Direto)');
+  }
+
+  const rawProfile = isRecord(profileRes.body)
+    ? Array.isArray(profileRes.body.data) && isRecord(profileRes.body.data[0])
+      ? profileRes.body.data[0]
+      : profileRes.body
+    : {};
+
+  const igUserId = readString(rawProfile.user_id) ?? readString(rawProfile.id) ?? 'me';
+  const rawUsername = readString(rawProfile.username);
+  const username = rawUsername
+    ? rawUsername.startsWith('@')
+      ? rawUsername
+      : `@${rawUsername}`
+    : undefined;
+  const followers = Math.max(0, Math.round(readNumber(rawProfile.followers_count) ?? 0));
+
+  const encodedId = encodeURIComponent(igUserId);
+  const last30Since = Math.floor(Date.now() / 1000) - 30 * 86_400;
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  const [mediaRes, totalViewsRes] = await Promise.all([
+    fetchMetaGraph(
+      `/${encodedId}/media?fields=id,caption,timestamp,like_count,permalink,media_type,media_product_type&limit=25`,
+      accessToken,
+      IG_GRAPH_BASE_URL,
+    ).catch(() => null),
+    fetchMetaGraph(
+      `/${encodedId}/insights?metric=views&metric_type=total_value&period=day&since=${last30Since}&until=${nowSec}`,
+      accessToken,
+      IG_GRAPH_BASE_URL,
+    ).catch(() => null),
+    ...windows.map((window) =>
+      fetchIgInsightsForWindow(igUserId, accessToken, window, dailyMap, IG_GRAPH_BASE_URL).catch(
+        (err) => {
+          if (err instanceof MetaClientError && err.code === 'UNAUTHORIZED') {
+            throw err;
+          }
+          return undefined;
+        },
+      ),
+    ),
+  ]);
+
+  let totalAccountViews = 0;
+  if (totalViewsRes && totalViewsRes.ok && isRecord(totalViewsRes.body) && Array.isArray(totalViewsRes.body.data)) {
+    for (const metric of totalViewsRes.body.data) {
+      if (isRecord(metric) && readString(metric.name) === 'views' && isRecord(metric.total_value)) {
+        totalAccountViews = Math.max(totalAccountViews, extractInsightNumericValue(metric.total_value.value));
+      }
+    }
+  }
+
+  const videos: MetaVideoItem[] = [];
+  if (mediaRes && mediaRes.ok && isRecord(mediaRes.body) && Array.isArray(mediaRes.body.data)) {
+    const rawMedia = mediaRes.body.data.filter(isRecord);
+    const videoItems = rawMedia
+      .filter((item) => {
+        const mediaType = readString(item.media_type)?.toUpperCase();
+        const productType = readString(item.media_product_type)?.toUpperCase();
+        return mediaType === 'VIDEO' || productType === 'REELS';
+      })
+      .slice(0, META_MAX_VIDEO_INSIGHTS);
+
+    const viewCounts = await Promise.all(
+      videoItems.map((item) => {
+        const id = readString(item.id);
+        return id ? fetchIgMediaVideoViews(id, accessToken, IG_GRAPH_BASE_URL) : Promise.resolve(0);
+      }),
+    );
+
+    for (let i = 0; i < videoItems.length; i++) {
+      const item = videoItems[i];
+      const id = readString(item.id) ?? `ig-vid-${i + 1}`;
+      const caption = readString(item.caption);
+      const publishedAt = readString(item.timestamp) ?? new Date().toISOString();
+      const likes = Math.max(0, Math.round(readNumber(item.like_count) ?? 0));
+      const permalink = readString(item.permalink);
+      const views = viewCounts[i] ?? 0;
+
+      // Aggregate per-video views into the daily series if account time_series views weren't available
+      if (views > 0) {
+        const dateKey = normalizeGraphDateKey(publishedAt);
+        if (dateKey) {
+          const acc = getOrCreateDaily(dailyMap, dateKey);
+          if (!acc.hasExplicitIgViews) {
+            acc.instagramViews += views;
+          }
+        }
+      }
+
+      videos.push({
+        id,
+        platform: 'instagram',
+        title: buildTitleFromCaption(caption, 'Instagram Reel'),
+        publishedAt,
+        views,
+        likes,
+        permalink,
+      });
+    }
+  }
+
+  return { igUserId, username, followers, videos, totalAccountViews };
 }
 
 async function syncInstagramAccount(
@@ -1260,32 +1476,92 @@ async function syncFacebookPage(
  */
 export async function fetchMetaSummary({
   accessToken,
+  igDirectToken,
   igAccountId,
   fbPageId,
   lookbackDays = META_DEFAULT_LOOKBACK_DAYS,
 }: FetchMetaSummaryParams): Promise<MetaSummaryResult> {
-  const cleanToken = accessToken.trim();
+  const rawMainToken = accessToken?.trim() || '';
+  const explicitIgToken = igDirectToken?.trim() || '';
+  // Support callers passing an IG token inside accessToken OR in dedicated igDirectToken
+  const cleanIgDirectToken = explicitIgToken || (isDirectInstagramToken(rawMainToken) ? rawMainToken : '');
+  const cleanToken = isDirectInstagramToken(rawMainToken) ? '' : rawMainToken;
   const cleanIgId = igAccountId?.trim() || undefined;
   const cleanFbId = fbPageId?.trim() || undefined;
 
-  if (!cleanToken) {
+  if (!cleanToken && !cleanIgDirectToken) {
     throw new MetaClientError(
-      'Token META_ACCESS_TOKEN vazio ou inválido.',
+      'Token META_ACCESS_TOKEN ou Token do Instagram vazio ou inválido.',
       'UNAUTHORIZED',
       401,
     );
   }
 
-  if (!cleanIgId && !cleanFbId) {
+  const windows = buildDateWindows(lookbackDays);
+  const dailyMap = new Map<string, DailyAccumulator>();
+
+  // Instagram-only mode (no Facebook token configured at all)
+  if (cleanIgDirectToken && !cleanToken) {
+    const directIg = await syncDirectInstagramLogin(cleanIgDirectToken, windows, dailyMap);
+    const dailyPoints: MetaDailyPoint[] = Array.from(dailyMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, acc]) => {
+        const igViews =
+          acc.instagramViews > 0
+            ? acc.instagramViews
+            : acc.hasExplicitIgViews
+              ? 0
+              : acc.instagramReach;
+        return {
+          date,
+          label: formatShortDayMonth(date),
+          instagramViews: igViews,
+          facebookViews: 0,
+          totalViews: igViews,
+          instagramReach: acc.instagramReach,
+          facebookReach: 0,
+          bioClicks: acc.bioClicks,
+        };
+      });
+
+    const topVideos = directIg.videos
+      .sort((a, b) => b.views - a.views || b.likes - a.likes)
+      .slice(0, 12);
+
+    const seriesIgViews = dailyPoints.reduce((sum, p) => sum + p.instagramViews, 0);
+    const cutoff30dKey = toLocalDateKey(new Date(Date.now() - 30 * 86_400_000));
+    const series30d = dailyPoints
+      .filter((p) => p.date >= cutoff30dKey)
+      .reduce((sum, p) => sum + p.totalViews, 0);
+    const instagramViews = Math.max(seriesIgViews, directIg.totalAccountViews);
+    const views30d = Math.max(series30d, directIg.totalAccountViews);
+
+    return {
+      instagramUsername: directIg.username,
+      facebookPageName: undefined,
+      instagramFollowers: directIg.followers,
+      facebookFollowers: 0,
+      totalViews: instagramViews,
+      views30d: views30d > 0 ? views30d : instagramViews,
+      instagramViews,
+      facebookViews: 0,
+      dailyPoints,
+      topVideos,
+      syncedAt: new Date().toISOString(),
+      missingPermissions: [],
+      warning: undefined,
+      igLinked: true,
+      discoveredIgAccountId: directIg.igUserId,
+    };
+  }
+
+  if (!cleanIgDirectToken && !cleanIgId && !cleanFbId) {
     throw new MetaClientError(
-      'Informe pelo menos o ID da conta Instagram Business (META_IG_ACCOUNT_ID) ou da Página do Facebook (META_FB_PAGE_ID).',
+      'Informe um Token do Instagram (Login do Instagram), ou o ID da conta Instagram Business / Página do Facebook.',
       'INVALID_CONFIG',
       400,
     );
   }
-
-  const windows = buildDateWindows(lookbackDays);
-  const dailyMap = new Map<string, DailyAccumulator>();
 
   let instagramUsername: string | undefined;
   let facebookPageName: string | undefined;
@@ -1295,6 +1571,8 @@ export async function fetchMetaSummary({
   let discoveredIgAccount: DiscoveredIgAccount | undefined;
   let otherLinkedIgAccounts: DiscoveredIgAccount[] = [];
   let fbContentViewsByDate = new Map<string, number>();
+  let directIgTotalAccountViews = 0;
+  let directIgUserId: string | undefined;
 
   const tasks: Array<Promise<void>> = [];
   let firstError: MetaClientError | null = null;
@@ -1303,7 +1581,32 @@ export async function fetchMetaSummary({
   // Query /me/permissions in parallel (non-fatal)
   const permissionsPromise = inspectTokenPermissions(cleanToken);
 
-  if (cleanIgId) {
+  // Run independent Direct Instagram Login sync in parallel with Facebook Page sync!
+  if (cleanIgDirectToken) {
+    tasks.push(
+      syncDirectInstagramLogin(cleanIgDirectToken, windows, dailyMap)
+        .then((ig) => {
+          instagramUsername = ig.username;
+          instagramFollowers = ig.followers;
+          directIgUserId = ig.igUserId;
+          directIgTotalAccountViews = ig.totalAccountViews;
+          collectedVideos.push(...ig.videos);
+          succeededSources += 1;
+        })
+        .catch((err) => {
+          const mapped =
+            err instanceof MetaClientError
+              ? err
+              : new MetaClientError(
+                  'Falha inesperada ao sincronizar Instagram (Login Direto).',
+                  'NETWORK',
+                );
+          if (!firstError || mapped.code === 'UNAUTHORIZED') {
+            firstError = mapped;
+          }
+        }),
+    );
+  } else if (cleanIgId) {
     tasks.push(
       syncInstagramAccount(cleanIgId, cleanToken, windows, dailyMap)
         .then((ig) => {
@@ -1360,9 +1663,8 @@ export async function fetchMetaSummary({
     throw firstError;
   }
 
-  // If Facebook Page has a linked Instagram Business Account and igAccountId wasn't explicitly set,
-  // automatically sync Instagram insights & videos right away!
-  if (!cleanIgId && discoveredIgAccount) {
+  // Only fall back to FB-linked IG discovery if no direct IG Login token was configured
+  if (!cleanIgDirectToken && !cleanIgId && discoveredIgAccount) {
     try {
       const ig = await syncInstagramAccount(
         discoveredIgAccount.id,
@@ -1380,7 +1682,7 @@ export async function fetchMetaSummary({
       instagramFollowers =
         instagramFollowers > 0 ? instagramFollowers : discoveredIgAccount.followers;
     }
-  } else if (!cleanIgId && !discoveredIgAccount && otherLinkedIgAccounts.length === 0) {
+  } else if (!cleanIgDirectToken && !cleanIgId && !discoveredIgAccount && otherLinkedIgAccounts.length === 0) {
     // Check /me/accounts fallback if direct page fetch was used
     otherLinkedIgAccounts = await discoverOtherLinkedIgAccounts(cleanToken, cleanFbId);
   }
@@ -1436,18 +1738,22 @@ export async function fetchMetaSummary({
     .sort((a, b) => b.views - a.views || b.likes - a.likes)
     .slice(0, 12);
 
-  const instagramViews = dailyPoints.reduce((sum, p) => sum + p.instagramViews, 0);
+  const seriesIgViews = dailyPoints.reduce((sum, p) => sum + p.instagramViews, 0);
+  const instagramViews = Math.max(seriesIgViews, directIgTotalAccountViews);
   const facebookViews = dailyPoints.reduce((sum, p) => sum + p.facebookViews, 0);
-  const totalViews = dailyPoints.reduce((sum, p) => sum + p.totalViews, 0);
+  const totalViews = instagramViews + facebookViews;
 
   const cutoff30dKey = toLocalDateKey(new Date(Date.now() - 30 * 86_400_000));
-  const views30d = dailyPoints
+  const series30d = dailyPoints
     .filter((p) => p.date >= cutoff30dKey)
     .reduce((sum, p) => sum + p.totalViews, 0);
+  const views30d = Math.max(series30d, directIgTotalAccountViews + dailyPoints.filter((p) => p.date >= cutoff30dKey).reduce((sum, p) => sum + p.facebookViews, 0));
 
   // Build clear, non-breaking Portuguese diagnostics for missing permissions or unlinked Instagram
-  const missingPermissions = permissionsInfo.missing;
-  const igLinked = Boolean(cleanIgId || discoveredIgAccount || instagramUsername);
+  const missingPermissions = cleanIgDirectToken
+    ? permissionsInfo.missing.filter((p) => p !== 'instagram_basic' && p !== 'instagram_manage_insights')
+    : permissionsInfo.missing;
+  const igLinked = Boolean(cleanIgDirectToken || cleanIgId || discoveredIgAccount || instagramUsername);
   const warningParts: string[] = [];
 
   const missingFbInsightPerms = missingPermissions.filter(
@@ -1515,6 +1821,6 @@ export async function fetchMetaSummary({
     missingPermissions,
     warning,
     igLinked,
-    discoveredIgAccountId: discoveredIgAccount?.id,
+    discoveredIgAccountId: directIgUserId ?? discoveredIgAccount?.id,
   };
 }

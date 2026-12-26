@@ -5,6 +5,8 @@ import {
   clearPersistedMetaDiagnostics,
   fetchMetaSummary,
   getMetaPublicConfigStatusAsync,
+  isDirectInstagramToken,
+  maybeRefreshInstagramToken,
   MetaClientError,
   readPersistedMetaDiagnostics,
   resolveMetaCredentialsAsync,
@@ -153,13 +155,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     });
   }
 
+  const isTypedIgDirect = isDirectInstagramToken(bodyAccessToken);
   const credentials = await resolveMetaCredentialsAsync({
-    accessToken: bodyAccessToken,
+    accessToken: isTypedIgDirect ? undefined : bodyAccessToken,
+    igDirectToken: isTypedIgDirect ? bodyAccessToken : undefined,
     igAccountId: bodyIgAccountId,
     fbPageId: bodyFbPageId,
   });
 
-  if (!credentials.accessToken) {
+  if (!credentials.accessToken && !credentials.igDirectToken) {
     const missingStatus: MetaConfigStatus = {
       connected: false,
       source: 'none',
@@ -175,9 +179,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     });
   }
 
-  if (!credentials.igAccountId && !credentials.fbPageId) {
+  const hasIgDirect = Boolean(credentials.igDirectToken);
+  if (!hasIgDirect && !credentials.igAccountId && !credentials.fbPageId) {
     const message =
-      'Informe pelo menos o ID da conta Instagram Business ou o ID da Página do Facebook.';
+      'Informe um Token do Instagram (Login do Instagram, começa com IG...), ou pelo menos o ID da conta Instagram Business ou da Página do Facebook.';
     return NextResponse.json({
       synced: false,
       status: {
@@ -194,20 +199,27 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   try {
+    const effectiveIgDirectToken = credentials.igDirectToken
+      ? await maybeRefreshInstagramToken(credentials.igDirectToken, credentials.igTokenUpdatedAt)
+      : undefined;
+
     const summary = await fetchMetaSummary({
       accessToken: credentials.accessToken,
-      igAccountId: credentials.igAccountId,
+      igDirectToken: effectiveIgDirectToken,
+      igAccountId: hasIgDirect ? undefined : credentials.igAccountId,
       fbPageId: credentials.fbPageId,
       brandId: targetBrand.id,
     });
 
-    // Persist credentials server-side in KV (survives page refreshes & Worker restarts)
+    // Persist BOTH Facebook and Instagram Direct credentials independently in KV!
+    // Never overwrite or erase the Facebook Page connection when adding an IG token.
     const effectiveIgIdToSave =
       bodyIgAccountId ??
-      (!credentials.igAccountId ? summary.discoveredIgAccountId : undefined);
+      (hasIgDirect || !credentials.igAccountId ? summary.discoveredIgAccountId : undefined);
     if (bodyAccessToken || effectiveIgIdToSave || bodyFbPageId) {
       await savePersistedMetaCredentials({
-        accessToken: bodyAccessToken,
+        accessToken: isTypedIgDirect ? undefined : bodyAccessToken,
+        igDirectToken: isTypedIgDirect ? bodyAccessToken : undefined,
         igAccountId: effectiveIgIdToSave,
         fbPageId: bodyFbPageId,
       });
