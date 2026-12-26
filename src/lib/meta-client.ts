@@ -1025,6 +1025,7 @@ async function syncInstagramAccount(
   username?: string;
   followers: number;
   videos: MetaVideoItem[];
+  totalAccountViews: number;
 }> {
   const encodedId = encodeURIComponent(igAccountId);
   const profileRes = await fetchMetaGraph(
@@ -1044,10 +1045,13 @@ async function syncInstagramAccount(
     : undefined;
   const followers = Math.max(0, Math.round(readNumber(profileBody.followers_count) ?? 0));
 
-  // Fetch daily insights windows + recent media in parallel
-  const [mediaRes, ...insightResults] = await Promise.all([
+  const [mediaRes, totalViewsRes, ...insightResults] = await Promise.all([
     fetchMetaGraph(
-      `/${encodedId}/media?fields=id,caption,timestamp,like_count,permalink,media_type,media_product_type&limit=15`,
+      `/${encodedId}/media?fields=id,caption,timestamp,like_count,permalink,media_type,media_product_type&limit=25`,
+      accessToken,
+    ).catch(() => null),
+    fetchMetaGraph(
+      `/${encodedId}/insights?metric=views&metric_type=total_value&period=day&since=${Math.floor(Date.now() / 1000) - 30 * 86_400}&until=${Math.floor(Date.now() / 1000)}`,
       accessToken,
     ).catch(() => null),
     ...windows.map((window) =>
@@ -1060,6 +1064,15 @@ async function syncInstagramAccount(
     ),
   ]);
   void insightResults;
+
+  let totalAccountViews = 0;
+  if (totalViewsRes && totalViewsRes.ok && isRecord(totalViewsRes.body) && Array.isArray(totalViewsRes.body.data)) {
+    for (const metric of totalViewsRes.body.data) {
+      if (isRecord(metric) && readString(metric.name) === 'views' && isRecord(metric.total_value)) {
+        totalAccountViews = Math.max(totalAccountViews, extractInsightNumericValue(metric.total_value.value));
+      }
+    }
+  }
 
   const videos: MetaVideoItem[] = [];
   if (mediaRes && mediaRes.ok && isRecord(mediaRes.body) && Array.isArray(mediaRes.body.data)) {
@@ -1086,20 +1099,31 @@ async function syncInstagramAccount(
       const publishedAt = readString(item.timestamp) ?? new Date().toISOString();
       const likes = Math.max(0, Math.round(readNumber(item.like_count) ?? 0));
       const permalink = readString(item.permalink);
+      const views = viewCounts[i] ?? 0;
+
+      if (views > 0) {
+        const dateKey = normalizeGraphDateKey(publishedAt);
+        if (dateKey) {
+          const acc = getOrCreateDaily(dailyMap, dateKey);
+          if (!acc.hasExplicitIgViews) {
+            acc.instagramViews += views;
+          }
+        }
+      }
 
       videos.push({
         id,
         platform: 'instagram',
         title: buildTitleFromCaption(caption, 'Instagram Reel'),
         publishedAt,
-        views: viewCounts[i] ?? 0,
+        views,
         likes,
         permalink,
       });
     }
   }
 
-  return { username, followers, videos };
+  return { username, followers, videos, totalAccountViews };
 }
 
 interface DiscoveredIgAccount {
@@ -1500,8 +1524,8 @@ export async function fetchMetaSummary({
   const windows = buildDateWindows(lookbackDays);
   const dailyMap = new Map<string, DailyAccumulator>();
 
-  // Instagram-only mode (no Facebook token configured at all)
-  if (cleanIgDirectToken && !cleanToken) {
+  // Instagram-only mode with IG... token (no Facebook token configured at all)
+  if (cleanIgDirectToken && isDirectInstagramToken(cleanIgDirectToken) && !cleanToken) {
     const directIg = await syncDirectInstagramLogin(cleanIgDirectToken, windows, dailyMap);
     const dailyPoints: MetaDailyPoint[] = Array.from(dailyMap.entries())
       .sort(([a], [b]) => a.localeCompare(b))
@@ -1579,39 +1603,66 @@ export async function fetchMetaSummary({
   let succeededSources = 0;
 
   // Query /me/permissions in parallel (non-fatal)
-  const permissionsPromise = inspectTokenPermissions(cleanToken);
+  const permissionsPromise = inspectTokenPermissions(cleanToken || cleanIgDirectToken);
 
-  // Run independent Direct Instagram Login sync in parallel with Facebook Page sync!
+  // Run independent Instagram token sync (either IG... via graph.instagram.com OR Unified Login SUAT EAA... via graph.facebook.com)
   if (cleanIgDirectToken) {
-    tasks.push(
-      syncDirectInstagramLogin(cleanIgDirectToken, windows, dailyMap)
-        .then((ig) => {
-          instagramUsername = ig.username;
-          instagramFollowers = ig.followers;
-          directIgUserId = ig.igUserId;
-          directIgTotalAccountViews = ig.totalAccountViews;
-          collectedVideos.push(...ig.videos);
-          succeededSources += 1;
-        })
-        .catch((err) => {
-          const mapped =
-            err instanceof MetaClientError
-              ? err
-              : new MetaClientError(
-                  'Falha inesperada ao sincronizar Instagram (Login Direto).',
-                  'NETWORK',
-                );
-          if (!firstError || mapped.code === 'UNAUTHORIZED') {
-            firstError = mapped;
-          }
-        }),
-    );
-  } else if (cleanIgId) {
+    if (isDirectInstagramToken(cleanIgDirectToken)) {
+      tasks.push(
+        syncDirectInstagramLogin(cleanIgDirectToken, windows, dailyMap)
+          .then((ig) => {
+            instagramUsername = ig.username;
+            instagramFollowers = ig.followers;
+            directIgUserId = ig.igUserId;
+            directIgTotalAccountViews = ig.totalAccountViews;
+            collectedVideos.push(...ig.videos);
+            succeededSources += 1;
+          })
+          .catch((err) => {
+            const mapped =
+              err instanceof MetaClientError
+                ? err
+                : new MetaClientError(
+                    'Falha inesperada ao sincronizar Instagram (Login Direto).',
+                    'NETWORK',
+                  );
+            if (!firstError || mapped.code === 'UNAUTHORIZED') {
+              firstError = mapped;
+            }
+          }),
+      );
+    } else if (cleanIgId) {
+      tasks.push(
+        syncInstagramAccount(cleanIgId, cleanIgDirectToken, windows, dailyMap)
+          .then((ig) => {
+            instagramUsername = ig.username;
+            instagramFollowers = ig.followers;
+            directIgUserId = cleanIgId;
+            directIgTotalAccountViews = ig.totalAccountViews;
+            collectedVideos.push(...ig.videos);
+            succeededSources += 1;
+          })
+          .catch((err) => {
+            const mapped =
+              err instanceof MetaClientError
+                ? err
+                : new MetaClientError(
+                    'Falha inesperada ao sincronizar Instagram (SUAT).',
+                    'NETWORK',
+                  );
+            if (!firstError || mapped.code === 'UNAUTHORIZED') {
+              firstError = mapped;
+            }
+          }),
+      );
+    }
+  } else if (cleanIgId && cleanToken) {
     tasks.push(
       syncInstagramAccount(cleanIgId, cleanToken, windows, dailyMap)
         .then((ig) => {
           instagramUsername = ig.username;
           instagramFollowers = ig.followers;
+          directIgTotalAccountViews = ig.totalAccountViews;
           collectedVideos.push(...ig.videos);
           succeededSources += 1;
         })

@@ -155,7 +155,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     });
   }
 
-  const isTypedIgDirect = isDirectInstagramToken(bodyAccessToken);
+  // Treat as Instagram-only update when token starts with IG... OR when user passes
+  // a Unified Login SUAT EAA... token with Instagram Business ID and NO Facebook Page ID!
+  const isTypedIgDirect =
+    isDirectInstagramToken(bodyAccessToken) ||
+    Boolean(bodyAccessToken && bodyIgAccountId && !bodyFbPageId);
   const credentials = await resolveMetaCredentialsAsync({
     accessToken: isTypedIgDirect ? undefined : bodyAccessToken,
     igDirectToken: isTypedIgDirect ? bodyAccessToken : undefined,
@@ -206,10 +210,71 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const summary = await fetchMetaSummary({
       accessToken: credentials.accessToken,
       igDirectToken: effectiveIgDirectToken,
-      igAccountId: hasIgDirect ? undefined : credentials.igAccountId,
+      igAccountId: credentials.igAccountId,
       fbPageId: credentials.fbPageId,
       brandId: targetBrand.id,
     });
+
+    // Preserve previously saved Facebook data if Facebook Page sync temporarily returned 0
+    // (e.g. Page momentarily disabled or expired FB token) while Instagram synced cleanly!
+    const existingAnalytics = await readAnalyticsStore().catch(() => null);
+    const prevMeta = existingAnalytics?.brands[targetBrand.id]?.meta;
+    const fbSyncReturnedData = summary.facebookFollowers > 0 || summary.facebookViews > 0;
+    const prevHadFbData = Boolean(
+      prevMeta &&
+        (prevMeta.facebookFollowers > 0 ||
+          prevMeta.dailyPoints.some((p) => p.facebookViews > 0)),
+    );
+
+    let mergedDailyPoints = summary.dailyPoints;
+    let mergedTopVideos = summary.topVideos;
+    let mergedFacebookFollowers = summary.facebookFollowers;
+    let mergedFacebookPageName = summary.facebookPageName;
+    let mergedViews30d = summary.views30d;
+    let mergedTotalViews = summary.totalViews;
+    let mergedFacebookViews = summary.facebookViews;
+
+    if (!fbSyncReturnedData && prevHadFbData && prevMeta) {
+      mergedFacebookFollowers = prevMeta.facebookFollowers;
+      mergedFacebookPageName = prevMeta.status?.facebookPageName ?? summary.facebookPageName;
+
+      const byDate = new Map(summary.dailyPoints.map((p) => [p.date, { ...p }]));
+      for (const prevPt of prevMeta.dailyPoints) {
+        if (prevPt.facebookViews <= 0 && prevPt.facebookReach <= 0) continue;
+        const curr = byDate.get(prevPt.date);
+        if (curr) {
+          curr.facebookViews = prevPt.facebookViews;
+          curr.facebookReach = Math.max(curr.facebookReach, prevPt.facebookReach);
+          curr.totalViews = curr.instagramViews + curr.facebookViews;
+        } else {
+          byDate.set(prevPt.date, {
+            ...prevPt,
+            instagramViews: 0,
+            instagramReach: 0,
+            totalViews: prevPt.facebookViews,
+          });
+        }
+      }
+      mergedDailyPoints = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+
+      const prevFbVideos = (prevMeta.topVideos ?? []).filter((v) => v.platform === 'facebook');
+      const seenIds = new Set(summary.topVideos.map((v) => v.id));
+      mergedTopVideos = [
+        ...summary.topVideos,
+        ...prevFbVideos.filter((v) => !seenIds.has(v.id)),
+      ]
+        .sort((a, b) => b.views - a.views || b.likes - a.likes)
+        .slice(0, 12);
+
+      mergedFacebookViews = mergedDailyPoints.reduce((s, p) => s + p.facebookViews, 0);
+      mergedTotalViews = summary.instagramViews + mergedFacebookViews;
+      const nowCutoff = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+      const fb30d = mergedDailyPoints
+        .filter((p) => p.date >= nowCutoff)
+        .reduce((s, p) => s + p.facebookViews, 0);
+      const ig30d = summary.views30d;
+      mergedViews30d = ig30d + fb30d;
+    }
 
     // Persist BOTH Facebook and Instagram Direct credentials independently in KV!
     // Never overwrite or erase the Facebook Page connection when adding an IG token.
@@ -229,7 +294,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       connected: true,
       source: credentials.source,
       instagramUsername: summary.instagramUsername,
-      facebookPageName: summary.facebookPageName,
+      facebookPageName: mergedFacebookPageName,
       lastSyncedAt: summary.syncedAt,
       error: undefined,
     };
@@ -238,9 +303,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       saveMetaSyncSnapshot(targetBrand.id, {
         status: metaStatus,
         instagramFollowers: summary.instagramFollowers,
-        facebookFollowers: summary.facebookFollowers,
-        dailyPoints: summary.dailyPoints,
-        topVideos: summary.topVideos,
+        facebookFollowers: mergedFacebookFollowers,
+        dailyPoints: mergedDailyPoints,
+        topVideos: mergedTopVideos,
       }),
       savePersistedMetaDiagnostics(targetBrand.id, {
         missingPermissions: summary.missingPermissions,
@@ -260,7 +325,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           ...brand,
           liveStats: {
             ...brand.liveStats,
-            views: summary.views30d,
+            views: mergedViews30d,
             instagramFollowers:
               summary.instagramFollowers > 0
                 ? summary.instagramFollowers
@@ -279,10 +344,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const publicConfig = await getMetaPublicConfigStatusAsync();
 
     const statParts: string[] = [
-      `${summary.views30d.toLocaleString('pt-BR')} views`,
+      `${mergedViews30d.toLocaleString('pt-BR')} views`,
     ];
-    if (summary.facebookFollowers > 0) {
-      statParts.push(`${summary.facebookFollowers.toLocaleString('pt-BR')} seg. FB`);
+    if (mergedFacebookFollowers > 0) {
+      statParts.push(`${mergedFacebookFollowers.toLocaleString('pt-BR')} seg. FB`);
     }
     if (summary.instagramFollowers > 0) {
       statParts.push(`${summary.instagramFollowers.toLocaleString('pt-BR')} seg. IG`);
@@ -300,14 +365,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       warning: summary.warning,
       igLinked: summary.igLinked,
       summary: {
-        totalViews: summary.totalViews,
-        views30d: summary.views30d,
+        totalViews: mergedTotalViews,
+        views30d: mergedViews30d,
         instagramViews: summary.instagramViews,
-        facebookViews: summary.facebookViews,
+        facebookViews: mergedFacebookViews,
         instagramFollowers: summary.instagramFollowers,
-        facebookFollowers: summary.facebookFollowers,
-        daysSynced: summary.dailyPoints.length,
-        videosSynced: summary.topVideos.length,
+        facebookFollowers: mergedFacebookFollowers,
+        daysSynced: mergedDailyPoints.length,
+        videosSynced: mergedTopVideos.length,
       },
       message:
         summary.warning && summary.views30d === 0
