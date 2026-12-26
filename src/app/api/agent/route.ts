@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createBrandProject } from '@/data/initial-brands';
 import { recordTrafficEvent } from '@/lib/analytics-store';
-import { getRuntimeEnvVar } from '@/lib/kv-storage';
+import { requireAuthOrAgentKey, verifySameOrigin } from '@/lib/auth-guard';
 import type {
   AccentTone,
   BrandStatus,
@@ -19,6 +19,20 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Agent-Key',
 };
+
+function buildResponseHeaders(
+  via: 'session' | 'agent_key',
+): Record<string, string> {
+  if (via === 'agent_key') {
+    return {
+      ...CORS_HEADERS,
+      'Cache-Control': 'no-store, private',
+    };
+  }
+  return {
+    'Cache-Control': 'no-store, private',
+  };
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -40,19 +54,6 @@ function sanitizeOptionalUrl(value: unknown): string | undefined {
   return `https://${trimmed}`;
 }
 
-async function authorizeAgentWrite(request: NextRequest): Promise<boolean> {
-  const expected = await getRuntimeEnvVar('AGENT_API_KEY');
-  if (!expected) {
-    return true;
-  }
-  const auth = request.headers.get('authorization')?.trim() ?? '';
-  const bearer = auth.toLowerCase().startsWith('bearer ')
-    ? auth.slice(7).trim()
-    : '';
-  const headerKey = request.headers.get('x-agent-key')?.trim() ?? '';
-  return bearer === expected || headerKey === expected;
-}
-
 export async function OPTIONS(): Promise<NextResponse> {
   return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
 }
@@ -63,10 +64,13 @@ export async function OPTIONS(): Promise<NextResponse> {
  * AI Agent can immediately inspect brands, phases, URLs, stats, and schemas.
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  const [workspace, agentKey] = await Promise.all([
-    readWorkspace(),
-    getRuntimeEnvVar('AGENT_API_KEY'),
-  ]);
+  const auth = await requireAuthOrAgentKey(request);
+  if (!auth.ok) {
+    return auth.response;
+  }
+
+  const responseHeaders = buildResponseHeaders(auth.via);
+  const workspace = await readWorkspace();
   const origin = new URL(request.url).origin;
 
   return NextResponse.json(
@@ -74,7 +78,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       name: 'JVRG Infinite Sky — AI Agent Control API',
       version: '1.0.0',
       llmsTxt: `${origin}/llms.txt`,
-      authRequiredForWrites: Boolean(agentKey),
+      authRequired: true,
+      authRequiredForWrites: true,
       authHeader: 'Authorization: Bearer <AGENT_API_KEY> (or X-Agent-Key)',
       endpoints: {
         agentControl: { method: 'POST', url: `${origin}/api/agent` },
@@ -214,7 +219,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         })),
       },
     },
-    { status: 200, headers: CORS_HEADERS },
+    { status: 200, headers: responseHeaders },
   );
 }
 
@@ -224,12 +229,19 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
  * URLs, graph nodes, phase checklists, or traffic telemetry in one call.
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  if (!(await authorizeAgentWrite(request))) {
+  const auth = await requireAuthOrAgentKey(request);
+  if (!auth.ok) {
+    return auth.response;
+  }
+
+  if (auth.via === 'session' && !verifySameOrigin(request)) {
     return NextResponse.json(
-      { ok: false, error: 'Unauthorized: provide Authorization: Bearer <AGENT_API_KEY>.' },
-      { status: 401, headers: CORS_HEADERS },
+      { ok: false, error: 'Origem da requisição não autorizada.' },
+      { status: 403, headers: { 'Cache-Control': 'no-store, private' } },
     );
   }
+
+  const responseHeaders = buildResponseHeaders(auth.via);
 
   let body: unknown;
   try {
@@ -237,14 +249,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch {
     return NextResponse.json(
       { ok: false, error: 'Invalid JSON request body.' },
-      { status: 400, headers: CORS_HEADERS },
+      { status: 400, headers: responseHeaders },
     );
   }
 
   if (!isRecord(body) || typeof body.action !== 'string') {
     return NextResponse.json(
       { ok: false, error: 'Missing required "action" string. Call GET /api/agent for schema.' },
-      { status: 400, headers: CORS_HEADERS },
+      { status: 400, headers: responseHeaders },
     );
   }
 
@@ -257,7 +269,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!name || !niche) {
         return NextResponse.json(
           { ok: false, error: 'create_brand requires "name" and "niche".' },
-          { status: 400, headers: CORS_HEADERS },
+          { status: 400, headers: responseHeaders },
         );
       }
 
@@ -304,7 +316,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
       return NextResponse.json(
         { ok: true, action, brand: created, activeBrandId: workspace.activeBrandId },
-        { status: 201, headers: CORS_HEADERS },
+        { status: 201, headers: responseHeaders },
       );
     }
 
@@ -313,7 +325,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!brandId) {
         return NextResponse.json(
           { ok: false, error: 'update_brand_meta requires "brandId".' },
-          { status: 400, headers: CORS_HEADERS },
+          { status: 400, headers: responseHeaders },
         );
       }
 
@@ -350,13 +362,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!updated) {
         return NextResponse.json(
           { ok: false, error: `Brand "${brandId}" not found.` },
-          { status: 404, headers: CORS_HEADERS },
+          { status: 404, headers: responseHeaders },
         );
       }
 
       return NextResponse.json(
         { ok: true, action, brand: updated },
-        { status: 200, headers: CORS_HEADERS },
+        { status: 200, headers: responseHeaders },
       );
     }
 
@@ -365,7 +377,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!brandId) {
         return NextResponse.json(
           { ok: false, error: 'delete_brand requires "brandId".' },
-          { status: 400, headers: CORS_HEADERS },
+          { status: 400, headers: responseHeaders },
         );
       }
 
@@ -388,19 +400,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (result === 'cannot_delete_last') {
         return NextResponse.json(
           { ok: false, error: 'Cannot delete the last remaining brand.' },
-          { status: 400, headers: CORS_HEADERS },
+          { status: 400, headers: responseHeaders },
         );
       }
       if (result === 'not_found') {
         return NextResponse.json(
           { ok: false, error: `Brand "${brandId}" not found.` },
-          { status: 404, headers: CORS_HEADERS },
+          { status: 404, headers: responseHeaders },
         );
       }
 
       return NextResponse.json(
         { ok: true, action, deletedBrandId: brandId, activeBrandId: workspace.activeBrandId },
-        { status: 200, headers: CORS_HEADERS },
+        { status: 200, headers: responseHeaders },
       );
     }
 
@@ -409,7 +421,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!brandId) {
         return NextResponse.json(
           { ok: false, error: 'select_brand requires "brandId".' },
-          { status: 400, headers: CORS_HEADERS },
+          { status: 400, headers: responseHeaders },
         );
       }
 
@@ -423,13 +435,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!found) {
         return NextResponse.json(
           { ok: false, error: `Brand "${brandId}" not found.` },
-          { status: 404, headers: CORS_HEADERS },
+          { status: 404, headers: responseHeaders },
         );
       }
 
       return NextResponse.json(
         { ok: true, action, activeBrandId: brandId },
-        { status: 200, headers: CORS_HEADERS },
+        { status: 200, headers: responseHeaders },
       );
     }
 
@@ -438,7 +450,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (dataMode !== 'live' && dataMode !== 'preview') {
         return NextResponse.json(
           { ok: false, error: 'set_data_mode requires dataMode: "live" | "preview".' },
-          { status: 400, headers: CORS_HEADERS },
+          { status: 400, headers: responseHeaders },
         );
       }
 
@@ -453,7 +465,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
       return NextResponse.json(
         { ok: true, action, dataMode },
-        { status: 200, headers: CORS_HEADERS },
+        { status: 200, headers: responseHeaders },
       );
     }
 
@@ -463,7 +475,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!brandId || !statsInput) {
         return NextResponse.json(
           { ok: false, error: 'update_stats requires "brandId" and "stats" object.' },
-          { status: 400, headers: CORS_HEADERS },
+          { status: 400, headers: responseHeaders },
         );
       }
 
@@ -508,13 +520,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!nextStats) {
         return NextResponse.json(
           { ok: false, error: `Brand "${brandId}" not found.` },
-          { status: 404, headers: CORS_HEADERS },
+          { status: 404, headers: responseHeaders },
         );
       }
 
       return NextResponse.json(
         { ok: true, action, brandId, stats: nextStats },
-        { status: 200, headers: CORS_HEADERS },
+        { status: 200, headers: responseHeaders },
       );
     }
 
@@ -523,7 +535,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!brandId) {
         return NextResponse.json(
           { ok: false, error: 'update_urls requires "brandId".' },
-          { status: 400, headers: CORS_HEADERS },
+          { status: 400, headers: responseHeaders },
         );
       }
 
@@ -555,13 +567,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!updatedUrls) {
         return NextResponse.json(
           { ok: false, error: `Brand "${brandId}" not found.` },
-          { status: 404, headers: CORS_HEADERS },
+          { status: 404, headers: responseHeaders },
         );
       }
 
       return NextResponse.json(
         { ok: true, action, brandId, urls: updatedUrls },
-        { status: 200, headers: CORS_HEADERS },
+        { status: 200, headers: responseHeaders },
       );
     }
 
@@ -572,7 +584,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!brandId || !phaseId || !label) {
         return NextResponse.json(
           { ok: false, error: 'add_branch requires "brandId", "phaseId", and "label".' },
-          { status: 400, headers: CORS_HEADERS },
+          { status: 400, headers: responseHeaders },
         );
       }
 
@@ -617,13 +629,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!createdBranch) {
         return NextResponse.json(
           { ok: false, error: `Brand "${brandId}" or phase "${phaseId}" not found.` },
-          { status: 404, headers: CORS_HEADERS },
+          { status: 404, headers: responseHeaders },
         );
       }
 
       return NextResponse.json(
         { ok: true, action, branch: createdBranch },
-        { status: 201, headers: CORS_HEADERS },
+        { status: 201, headers: responseHeaders },
       );
     }
 
@@ -634,7 +646,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!brandId || !phaseId || !itemId) {
         return NextResponse.json(
           { ok: false, error: 'toggle_checklist requires "brandId", "phaseId", and "itemId".' },
-          { status: 400, headers: CORS_HEADERS },
+          { status: 400, headers: responseHeaders },
         );
       }
 
@@ -661,13 +673,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!toggled) {
         return NextResponse.json(
           { ok: false, error: 'Checklist item not found.' },
-          { status: 404, headers: CORS_HEADERS },
+          { status: 404, headers: responseHeaders },
         );
       }
 
       return NextResponse.json(
         { ok: true, action, brandId, phaseId, itemId },
-        { status: 200, headers: CORS_HEADERS },
+        { status: 200, headers: responseHeaders },
       );
     }
 
@@ -678,7 +690,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!brandId || !phaseId || !label) {
         return NextResponse.json(
           { ok: false, error: 'add_checklist_item requires "brandId", "phaseId", and "label".' },
-          { status: 400, headers: CORS_HEADERS },
+          { status: 400, headers: responseHeaders },
         );
       }
 
@@ -704,13 +716,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!newItem) {
         return NextResponse.json(
           { ok: false, error: `Brand "${brandId}" or phase "${phaseId}" not found.` },
-          { status: 404, headers: CORS_HEADERS },
+          { status: 404, headers: responseHeaders },
         );
       }
 
       return NextResponse.json(
         { ok: true, action, item: newItem },
-        { status: 201, headers: CORS_HEADERS },
+        { status: 201, headers: responseHeaders },
       );
     }
 
@@ -729,14 +741,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
       return NextResponse.json(
         { ok: true, action, event },
-        { status: 201, headers: CORS_HEADERS },
+        { status: 201, headers: responseHeaders },
       );
     }
 
     default:
       return NextResponse.json(
         { ok: false, error: `Unsupported action "${action}". Call GET /api/agent for supported actions.` },
-        { status: 400, headers: CORS_HEADERS },
+        { status: 400, headers: responseHeaders },
       );
   }
 }

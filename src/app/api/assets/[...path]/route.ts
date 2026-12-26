@@ -1,6 +1,7 @@
 import { createReadStream, promises as fs } from 'fs';
 import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAuthSession } from '@/lib/auth-guard';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -252,6 +253,11 @@ export async function GET(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
+  const auth = await requireAuthSession(request);
+  if (!auth.ok) {
+    return auth.response;
+  }
+
   const { path: rawSegments } = await context.params;
   const lookup = await resolveSafeAsset(rawSegments);
 
@@ -302,7 +308,7 @@ export async function GET(
         'Content-Range': `bytes ${start}-${end}/${size}`,
         'Accept-Ranges': 'bytes',
         ETag: etag,
-        'Cache-Control': 'public, max-age=3600',
+        'Cache-Control': 'private, max-age=3600',
         'X-Content-Type-Options': 'nosniff',
       },
     });
@@ -316,7 +322,7 @@ export async function GET(
       'Content-Length': String(size),
       'Accept-Ranges': 'bytes',
       ETag: etag,
-      'Cache-Control': 'public, max-age=3600',
+      'Cache-Control': 'private, max-age=3600',
       'X-Content-Type-Options': 'nosniff',
     },
   });
@@ -326,6 +332,14 @@ export async function HEAD(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
+  const auth = await requireAuthSession(request);
+  if (!auth.ok) {
+    return new Response(null, {
+      status: 401,
+      headers: { 'Cache-Control': 'no-store, private' },
+    });
+  }
+
   const { path: rawSegments } = await context.params;
   const lookup = await resolveSafeAsset(rawSegments);
 
@@ -355,7 +369,7 @@ export async function HEAD(
       'Content-Length': String(size),
       'Accept-Ranges': 'bytes',
       ETag: etag,
-      'Cache-Control': 'public, max-age=3600',
+      'Cache-Control': 'private, max-age=3600',
       'X-Content-Type-Options': 'nosniff',
     },
   });

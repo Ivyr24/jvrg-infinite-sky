@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { recordWhopWebhookOrder, resolveCountryGeo } from '@/lib/analytics-store';
+import { requireAuthSession } from '@/lib/auth-guard';
 import type { WhopOrder, WorkspaceData } from '@/lib/types';
 import {
   normalizeWhopPaymentToOrder,
@@ -186,13 +187,21 @@ function resolveTargetBrandId(
   return workspace.activeBrandId || workspace.brands[0]?.id || 'alma-west';
 }
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const auth = await requireAuthSession(request);
+  if (!auth.ok) {
+    return auth.response;
+  }
+
   const secret = resolveWhopWebhookSecret();
-  return NextResponse.json({
-    ok: true,
-    webhookPath: '/api/whop/webhook',
-    signatureVerificationEnabled: Boolean(secret),
-  });
+  return NextResponse.json(
+    {
+      ok: true,
+      webhookPath: '/api/whop/webhook',
+      signatureVerificationEnabled: Boolean(secret),
+    },
+    { headers: { 'Cache-Control': 'no-store, private' } },
+  );
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {

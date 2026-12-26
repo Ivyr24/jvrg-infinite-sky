@@ -2,13 +2,17 @@
 
 > Multi-brand visual command center (Obsidian Knowledge Graph, 3D Isometric Funnel Phases, Meta FB/IG Views Analytics, Whop Sales & Webhook Sync, and 3D Interactive World Traffic Globe) deployed on Cloudflare Workers with persistent Workers KV storage.
 
-## Live Machine-Readable Control API
+## Live Machine-Readable Control API (Fail-Closed Authentication Required)
 
-Any AI agent (Claude, Gemini, GPT, Antigravity, Codex, Cursor, custom HTTP agents) can inspect and mutate brands, funnels, URLs, stats, graph branches, checklists, and traffic telemetry directly via HTTP JSON:
+Authorized AI agents (Claude, Gemini, GPT, Antigravity, Codex, Cursor, custom HTTP agents) can inspect and mutate brands, funnels, URLs, stats, graph branches, checklists, and traffic telemetry via HTTP JSON:
 
 - **Discover schema & live state:** `GET /api/agent`
 - **Execute agent mutation:** `POST /api/agent`
-  - Optional header when `AGENT_API_KEY` secret is configured: `Authorization: Bearer <AGENT_API_KEY>` or `X-Agent-Key: <AGENT_API_KEY>`
+- **Authentication (REQUIRED — fail-closed):**
+  - Every `GET` and `POST` request to `/api/agent` MUST include either:
+    - `Authorization: Bearer <AGENT_API_KEY>` (or `X-Agent-Key: <AGENT_API_KEY>`) matching the configured `AGENT_API_KEY` server secret, **or**
+    - An active authenticated owner session cookie (`__Host-jvrg_session` over HTTPS / `jvrg_session` locally; same-origin `Origin` required on `POST`).
+  - Requests without a valid `AGENT_API_KEY` or active owner session are rejected with `401 Unauthorized` (including when `AGENT_API_KEY` is not configured).
 
 ### Supported `POST /api/agent` Actions
 
@@ -42,18 +46,24 @@ Any AI agent (Claude, Gemini, GPT, Antigravity, Codex, Cursor, custom HTTP agent
 
 ## Direct REST Endpoints
 
-- `GET /api/brands` — Read full `WorkspaceData`
-- `POST /api/brands` — Create a brand (`CreateBrandPayload`)
-- `PATCH /api/brands` — Granular workspace updates (`select-brand`, `set-data-mode`, `move-brand-hub`, `move-branch`, `update-stats`, `update-brand-urls`, `add-branch`, `toggle-checklist`)
-- `GET /api/analytics?brandId=alma-west&timeframe=1d|7d|30d|1y&mode=preview|live` — Aggregated Meta + Whop + World Traffic snapshot
-- `GET /api/traffic/track?format=script&brandId=alma-west` — 1-line `<script>` pixel for external storefronts
-- `POST /api/traffic/track` — Ingest website visit / checkout event
-- `GET|POST /api/whop/sync` — Whop API status & 365-day payment sync
-- `GET|POST /api/whop/webhook` — Whop automatic checkout webhook (`payment.succeeded`, `membership.went_valid`)
-- `GET|POST /api/meta/sync` — Meta Graph API (Instagram & Facebook) daily views & Reels sync
+All private REST endpoints below require an authenticated owner session cookie (`POST`/`PATCH` also enforce same-origin CSRF checks), except the public storefront pixel and signed Whop `POST` webhook:
+
+- `POST /api/auth/login` — Authenticate owner session (`email`, `password`, optional `rememberMe` & `turnstileToken`)
+- `POST /api/auth/logout` — Revoke current session or all sessions (`{ "allDevices": true }`)
+- `GET /api/auth/session` — Inspect active owner session metadata (requires session)
+- `GET /api/brands` — Read full `WorkspaceData` (requires session)
+- `POST /api/brands` — Create a brand (`CreateBrandPayload`; requires session + same-origin)
+- `PATCH /api/brands` — Granular workspace updates (`select-brand`, `set-data-mode`, `move-brand-hub`, `move-branch`, `update-stats`, `update-brand-urls`, `add-branch`, `toggle-checklist`; requires session + same-origin)
+- `GET /api/analytics?brandId=alma-west&timeframe=1d|7d|30d|1y&mode=preview|live` — Aggregated Meta + Whop + World Traffic snapshot (requires session)
+- `GET /api/traffic/track?format=script&brandId=alma-west` — Public 1-line `<script>` pixel for external storefronts
+- `POST /api/traffic/track` — Public storefront visit / checkout event ingestion
+- `GET|POST /api/whop/sync` — Whop API status & 365-day payment sync (requires session; `POST` requires same-origin)
+- `GET|POST /api/whop/webhook` — Whop automatic checkout webhook (`POST` HMAC-SHA256 verified; `GET` requires session)
+- `GET|POST /api/meta/sync` — Meta Graph API (Instagram & Facebook) daily views & Reels sync (requires session; `POST` requires same-origin)
 
 ## Repository & Coding Agent Instructions
 
 - Read `AGENTS.md` at the repository root before editing source code.
 - Sales & checkout platform is **Whop** (never Hotmart).
+- Generate auth secrets via `npm run auth:hash` (`scripts/generate-auth-secrets.mjs`) and never commit `.env.local` or `data/.secrets.json`.
 - Data persists automatically in **Cloudflare Workers KV (`JVRG_KV`)** in production and in `data/workspace.json` + `data/analytics.json` during local development.

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createBrandProject } from '@/data/initial-brands';
+import { requireAuthSession, verifySameOrigin } from '@/lib/auth-guard';
 import type {
   AccentTone,
   BrandProject,
@@ -362,19 +363,37 @@ function findBrandOrThrow(workspace: WorkspaceData, brandId: unknown): BrandProj
   return brand;
 }
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const auth = await requireAuthSession(request);
+  if (!auth.ok) {
+    return auth.response;
+  }
+
   try {
     const workspace = await readWorkspace();
-    return NextResponse.json(workspace);
+    return NextResponse.json(workspace, {
+      headers: { 'Cache-Control': 'no-store, private' },
+    });
   } catch {
     return NextResponse.json(
       { error: 'Não foi possível carregar o workspace.' },
-      { status: 500 },
+      { status: 500, headers: { 'Cache-Control': 'no-store, private' } },
     );
   }
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const auth = await requireAuthSession(request);
+  if (!auth.ok) {
+    return auth.response;
+  }
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json(
+      { error: 'Origem da requisição não autorizada.' },
+      { status: 403, headers: { 'Cache-Control': 'no-store, private' } },
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -450,6 +469,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 }
 
 export async function PATCH(request: NextRequest): Promise<NextResponse> {
+  const auth = await requireAuthSession(request);
+  if (!auth.ok) {
+    return auth.response;
+  }
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json(
+      { error: 'Origem da requisição não autorizada.' },
+      { status: 403, headers: { 'Cache-Control': 'no-store, private' } },
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();

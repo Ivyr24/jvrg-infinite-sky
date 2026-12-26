@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { buildPreviewAnalyticsSnapshot } from '@/data/preview-analytics';
 import { buildLiveAnalyticsSnapshot } from '@/lib/analytics-store';
+import { requireAuthSession } from '@/lib/auth-guard';
 import { getMetaPublicConfigStatusAsync } from '@/lib/meta-client';
 import type { AnalyticsSnapshot, DataMode, TimeframeKey } from '@/lib/types';
 import { getWhopPublicConfigStatusAsync } from '@/lib/whop-client';
@@ -25,6 +26,11 @@ function parseMode(raw: string | null, fallback: DataMode): DataMode {
 }
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
+  const auth = await requireAuthSession(request);
+  if (!auth.ok) {
+    return auth.response;
+  }
+
   try {
     const workspace = await readWorkspace();
     const searchParams = request.nextUrl.searchParams;

@@ -58,6 +58,16 @@ export interface UseAnalyticsReturn {
 
 const LIVE_AUTO_REFRESH_MS = 60_000;
 
+function handleUnauthorizedResponse(response: Response): boolean {
+  if (response.status === 401) {
+    if (typeof window !== 'undefined') {
+      window.location.replace('/login');
+    }
+    return true;
+  }
+  return false;
+}
+
 function isAnalyticsSnapshot(value: unknown): value is AnalyticsSnapshot {
   if (!value || typeof value !== 'object') return false;
   const record = value as Record<string, unknown>;
@@ -182,8 +192,13 @@ export function useAnalytics({
         });
         const response = await fetch(`/api/analytics?${params.toString()}`, {
           cache: 'no-store',
+          credentials: 'same-origin',
           signal,
         });
+
+        if (handleUnauthorizedResponse(response)) {
+          return;
+        }
 
         if (!response.ok) {
           let message = 'Não foi possível carregar os dados analíticos.';
@@ -309,9 +324,14 @@ export function useAnalytics({
 
         const response = await fetch('/api/meta/sync', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         });
+
+        if (handleUnauthorizedResponse(response)) {
+          return { synced: false, message: 'Sessão expirada.' };
+        }
 
         const payload = (await response.json().catch(() => ({}))) as {
           synced?: boolean;
@@ -368,6 +388,7 @@ export function useAnalytics({
       try {
         const response = await fetch('/api/traffic/track', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             brandId,
@@ -376,6 +397,14 @@ export function useAnalytics({
             event: 'pageview',
           }),
         });
+
+        if (handleUnauthorizedResponse(response)) {
+          return {
+            ok: false,
+            countryCode: targetCountry,
+            message: 'Sessão expirada.',
+          };
+        }
 
         if (!response.ok) {
           const message = 'Não foi possível registrar a visita de teste.';

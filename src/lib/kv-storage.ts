@@ -4,11 +4,39 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 
 export interface CloudflareKvLike {
   get(key: string, type?: 'text'): Promise<string | null>;
-  put(key: string, value: string): Promise<void>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
   delete(key: string): Promise<void>;
 }
 
 const LOCAL_SECRETS_FILE = path.join(process.cwd(), 'data', '.secrets.json');
+
+interface LocalTtlEnvelope<T = unknown> {
+  value: T;
+  expiresAt: number | null;
+}
+
+let localSecretsWriteChain: Promise<void> = Promise.resolve();
+
+function isLocalTtlEnvelope(raw: unknown): raw is LocalTtlEnvelope {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const candidate = raw as Record<string, unknown>;
+  const keys = Object.keys(candidate);
+  return (
+    keys.length === 2 &&
+    'value' in candidate &&
+    'expiresAt' in candidate &&
+    (candidate.expiresAt === null || typeof candidate.expiresAt === 'number')
+  );
+}
+
+function enqueueLocalSecretsOp<T>(fn: () => Promise<T>): Promise<T> {
+  const result = localSecretsWriteChain.then(fn, fn);
+  localSecretsWriteChain = result.then(
+    () => undefined,
+    () => undefined
+  );
+  return result;
+}
 
 /**
  * Resolves the `JVRG_KV` Cloudflare Workers KV binding when running on
@@ -101,9 +129,11 @@ export async function writePersistedSecret<T>(key: string, value: T): Promise<vo
     return;
   }
 
-  const map = await readLocalSecretsMap();
-  map[key] = value;
-  await writeLocalSecretsMap(map);
+  await enqueueLocalSecretsOp(async () => {
+    const map = await readLocalSecretsMap();
+    map[key] = value;
+    await writeLocalSecretsMap(map);
+  });
 }
 
 export async function deletePersistedSecret(key: string): Promise<void> {
@@ -113,7 +143,96 @@ export async function deletePersistedSecret(key: string): Promise<void> {
     return;
   }
 
-  const map = await readLocalSecretsMap();
-  delete map[key];
-  await writeLocalSecretsMap(map);
+  await enqueueLocalSecretsOp(async () => {
+    const map = await readLocalSecretsMap();
+    delete map[key];
+    await writeLocalSecretsMap(map);
+  });
+}
+
+/**
+ * Reads a JSON value from `JVRG_KV` (or local `data/.secrets.json` fallback),
+ * pruning expired local TTL entries automatically on read.
+ */
+export async function readKvJson<T>(key: string): Promise<T | null> {
+  const kv = await getCloudflareKvBinding();
+  if (kv) {
+    try {
+      const raw = await kv.get(key, 'text');
+      if (!raw) return null;
+      return JSON.parse(raw) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  return enqueueLocalSecretsOp(async () => {
+    const map = await readLocalSecretsMap();
+    const now = Date.now();
+    let pruned = false;
+
+    for (const [entryKey, entryVal] of Object.entries(map)) {
+      if (isLocalTtlEnvelope(entryVal) && typeof entryVal.expiresAt === 'number' && entryVal.expiresAt <= now) {
+        delete map[entryKey];
+        pruned = true;
+      }
+    }
+
+    if (pruned) {
+      await writeLocalSecretsMap(map);
+    }
+
+    if (!(key in map)) {
+      return null;
+    }
+
+    const found = map[key];
+    if (isLocalTtlEnvelope(found)) {
+      return found.value as T;
+    }
+
+    return found as T;
+  });
+}
+
+/**
+ * Writes a JSON value to `JVRG_KV` with optional TTL (clamped to Cloudflare
+ * KV's 60-second minimum), or wraps it with `{ value, expiresAt }` in local
+ * `data/.secrets.json`.
+ */
+export async function writeKvJson<T>(
+  key: string,
+  value: T,
+  ttlSeconds?: number
+): Promise<void> {
+  const hasTtl =
+    typeof ttlSeconds === 'number' && Number.isFinite(ttlSeconds) && ttlSeconds > 0;
+  const clampedTtl = hasTtl ? Math.max(60, Math.ceil(ttlSeconds)) : undefined;
+
+  const kv = await getCloudflareKvBinding();
+  if (kv) {
+    if (clampedTtl !== undefined) {
+      await kv.put(key, JSON.stringify(value), { expirationTtl: clampedTtl });
+    } else {
+      await kv.put(key, JSON.stringify(value));
+    }
+    return;
+  }
+
+  await enqueueLocalSecretsOp(async () => {
+    const map = await readLocalSecretsMap();
+    const entry: LocalTtlEnvelope<T> = {
+      value,
+      expiresAt: hasTtl ? Date.now() + Math.ceil(ttlSeconds) * 1000 : null,
+    };
+    map[key] = entry;
+    await writeLocalSecretsMap(map);
+  });
+}
+
+/**
+ * Deletes a key from `JVRG_KV` (or local `data/.secrets.json` fallback).
+ */
+export async function deleteKvKey(key: string): Promise<void> {
+  await deletePersistedSecret(key);
 }

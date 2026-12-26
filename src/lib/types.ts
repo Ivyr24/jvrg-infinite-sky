@@ -392,3 +392,51 @@ export interface AnalyticsSnapshot {
   };
   updatedAt: string;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Single-Owner Cloudflare-Native Authentication Contracts                    */
+/* -------------------------------------------------------------------------- */
+
+export interface AuthSessionInfo {
+  sid: string;
+  createdAt: string;
+  expiresAt: string;
+  rememberMe: boolean;
+  epoch: number;
+}
+
+export interface AuthLoginPayload {
+  email: string;
+  password: string;
+  rememberMe?: boolean;
+  turnstileToken?: string;
+}
+
+export type AuthLoginResponse =
+  | {
+      ok: true;
+      session: AuthSessionInfo;
+    }
+  | {
+      ok: false;
+      error: string;
+      retryAfterSeconds?: number;
+    };
+
+export type AuthAuditEventKind =
+  | 'login_success'
+  | 'login_failed'
+  | 'login_rate_limited'
+  | 'logout'
+  | 'logout_all';
+
+export interface AuthAuditEntry {
+  id: string;
+  kind: AuthAuditEventKind;
+  timestamp: string;
+  ipHash?: string;
+  country?: string;
+  userAgent?: string;
+  sid?: string;
+  reason?: string;
+}

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { saveWhopAnalyticsSnapshot } from '@/lib/analytics-store';
+import { requireAuthSession, verifySameOrigin } from '@/lib/auth-guard';
 import type { WhopConfigStatus, WorkspaceData } from '@/lib/types';
 import {
   clearPersistedWhopCredentials,
@@ -41,16 +42,24 @@ async function buildEffectiveStatus(workspace: WorkspaceData): Promise<{
   };
 }
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const auth = await requireAuthSession(request);
+  if (!auth.ok) {
+    return auth.response;
+  }
+
   try {
     const workspace = await readWorkspace();
     const { whopStatus, configured, hasCompanyId } = await buildEffectiveStatus(workspace);
 
-    return NextResponse.json({
-      ...whopStatus,
-      configured,
-      hasCompanyId,
-    });
+    return NextResponse.json(
+      {
+        ...whopStatus,
+        configured,
+        hasCompanyId,
+      },
+      { headers: { 'Cache-Control': 'no-store, private' } },
+    );
   } catch {
     return NextResponse.json(
       {
@@ -61,12 +70,27 @@ export async function GET(): Promise<NextResponse> {
         hasCompanyId: false,
         error: 'Não foi possível consultar o status da integração Whop.',
       },
-      { status: 200 },
+      { status: 200, headers: { 'Cache-Control': 'no-store, private' } },
     );
   }
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const auth = await requireAuthSession(request);
+  if (!auth.ok) {
+    return auth.response;
+  }
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json(
+      {
+        synced: false,
+        error: 'Origem da requisição não autorizada.',
+        message: 'Origem da requisição não autorizada.',
+      },
+      { status: 403, headers: { 'Cache-Control': 'no-store, private' } },
+    );
+  }
+
   let rawBody: unknown = {};
   const rawText = await request.text().catch(() => '');
   if (rawText.trim().length > 0) {

@@ -215,6 +215,16 @@ function isWhopStatusPayload(value: unknown): value is WhopConfigStatus {
   );
 }
 
+function handleUnauthorizedResponse(response: Response): boolean {
+  if (response.status === 401) {
+    if (typeof window !== 'undefined') {
+      window.location.replace('/login');
+    }
+    return true;
+  }
+  return false;
+}
+
 async function parseErrorMessage(
   response: Response,
   fallback: string,
@@ -296,9 +306,14 @@ export function useWorkspace(): UseWorkspaceReturn {
     ): Promise<WorkspaceData | null> => {
       const response = await fetch('/api/brands', {
         method: 'PATCH',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
+
+      if (handleUnauthorizedResponse(response)) {
+        return null;
+      }
 
       if (!response.ok) {
         const message = await parseErrorMessage(response, fallbackError);
@@ -363,13 +378,22 @@ export function useWorkspace(): UseWorkspaceReturn {
         const [brandsRes, whopRes] = await Promise.all([
           fetch('/api/brands', {
             cache: 'no-store',
+            credentials: 'same-origin',
             signal: controller.signal,
           }),
           fetch('/api/whop/sync', {
             cache: 'no-store',
+            credentials: 'same-origin',
             signal: controller.signal,
           }).catch(() => null),
         ]);
+
+        if (
+          handleUnauthorizedResponse(brandsRes) ||
+          (whopRes && handleUnauthorizedResponse(whopRes))
+        ) {
+          return;
+        }
 
         if (!brandsRes.ok) {
           const message = await parseErrorMessage(
@@ -836,9 +860,14 @@ export function useWorkspace(): UseWorkspaceReturn {
         const seq = ++mutationSeqRef.current;
         const response = await fetch('/api/brands', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
+
+        if (handleUnauthorizedResponse(response)) {
+          return;
+        }
 
         if (!response.ok) {
           const message = await parseErrorMessage(
@@ -928,9 +957,14 @@ export function useWorkspace(): UseWorkspaceReturn {
 
           const response = await fetch('/api/whop/sync', {
             method: 'POST',
+            credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
           });
+
+          if (handleUnauthorizedResponse(response)) {
+            return { synced: false, message: 'Sessão expirada.' };
+          }
 
           const data = (await response.json().catch(() => null)) as {
             workspace?: WorkspaceData;

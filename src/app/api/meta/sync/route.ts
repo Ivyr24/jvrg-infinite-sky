@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { readAnalyticsStore, saveMetaSyncSnapshot } from '@/lib/analytics-store';
+import { requireAuthSession, verifySameOrigin } from '@/lib/auth-guard';
 import {
   clearPersistedMetaCredentials,
   clearPersistedMetaDiagnostics,
@@ -27,6 +28,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
+  const auth = await requireAuthSession(request);
+  if (!auth.ok) {
+    return auth.response;
+  }
+
   try {
     const [workspace, analytics] = await Promise.all([readWorkspace(), readAnalyticsStore()]);
     const requestedBrandId = request.nextUrl.searchParams.get('brandId')?.trim();
@@ -54,17 +60,20 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       diagnostics?.igLinked ??
       Boolean(savedStatus?.instagramUsername || publicConfig.hasIgAccountId);
 
-    return NextResponse.json({
-      ...status,
-      configured: publicConfig.configured,
-      hasIgAccountId: publicConfig.hasIgAccountId,
-      hasFbPageId: publicConfig.hasFbPageId,
-      missingPermissions: publicConfig.configured
-        ? (diagnostics?.missingPermissions ?? [])
-        : [],
-      warning: publicConfig.configured ? diagnostics?.warning : undefined,
-      igLinked: publicConfig.configured ? igLinked : false,
-    });
+    return NextResponse.json(
+      {
+        ...status,
+        configured: publicConfig.configured,
+        hasIgAccountId: publicConfig.hasIgAccountId,
+        hasFbPageId: publicConfig.hasFbPageId,
+        missingPermissions: publicConfig.configured
+          ? (diagnostics?.missingPermissions ?? [])
+          : [],
+        warning: publicConfig.configured ? diagnostics?.warning : undefined,
+        igLinked: publicConfig.configured ? igLinked : false,
+      },
+      { headers: { 'Cache-Control': 'no-store, private' } },
+    );
   } catch {
     return NextResponse.json(
       {
@@ -78,12 +87,27 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         igLinked: false,
         error: 'Não foi possível consultar o status da integração Meta.',
       },
-      { status: 200 },
+      { status: 200, headers: { 'Cache-Control': 'no-store, private' } },
     );
   }
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const auth = await requireAuthSession(request);
+  if (!auth.ok) {
+    return auth.response;
+  }
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json(
+      {
+        synced: false,
+        error: 'Origem da requisição não autorizada.',
+        message: 'Origem da requisição não autorizada.',
+      },
+      { status: 403, headers: { 'Cache-Control': 'no-store, private' } },
+    );
+  }
+
   let rawBody: unknown = {};
   const rawText = await request.text().catch(() => '');
   if (rawText.trim().length > 0) {
