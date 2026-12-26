@@ -94,7 +94,7 @@ export function SkyGraphView({
     },
     [controlsOpen, isControlsControlled, onControlsOpenChange],
   );
-  const [cardOpen, setCardOpen] = React.useState(true);
+  const [cardOpen, setCardOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [visibleGroups, setVisibleGroups] =
     React.useState<Record<ObsidianNodeGroup, boolean>>(ALL_GROUPS_VISIBLE);
@@ -294,25 +294,25 @@ export function SkyGraphView({
         ) : null}
       </AnimatePresence>
 
-      {/* Reopen Pill when Brand Preview Card is collapsed */}
+      {/* Minimal Icon-Only Reopen Button when Brand Preview Card is collapsed */}
       <AnimatePresence>
         {activeBrand && !controlsOpen && !cardOpen ? (
           <motion.div
             key="brand-preview-reopen"
-            initial={{ opacity: 0, x: 12 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 12 }}
+            initial={{ opacity: 0, x: 10, scale: 0.94 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: 10, scale: 0.94 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            className="fixed right-5 top-16 z-30"
+            className="fixed right-5 top-[60px] z-30"
           >
             <button
               type="button"
               onClick={() => setCardOpen(true)}
               aria-label={`Abrir card de ${activeBrand.name}`}
-              className="inline-flex items-center gap-2 rounded-full border border-white/80 bg-white/86 px-3.5 py-2 text-[12px] font-semibold tracking-[-0.01em] text-[#141519] shadow-[0_12px_32px_rgba(14,32,96,0.14)] backdrop-blur-xl transition-all hover:bg-white hover:text-[#2052E8] cursor-pointer"
+              title={`Abrir ${activeBrand.name}`}
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/60 bg-white/55 text-[#2052E8] shadow-[0_10px_28px_rgba(12,28,84,0.16),inset_0_1px_0_rgba(255,255,255,0.65)] backdrop-blur-xl transition-all duration-150 hover:bg-white/80 active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2048ff]/35"
             >
-              <PanelRightOpen className="h-3.5 w-3.5 text-[#2052E8]" />
-              <span>{activeBrand.name}</span>
+              <PanelRightOpen className="h-4 w-4 text-[#2052E8]" />
             </button>
           </motion.div>
         ) : null}
